@@ -1,0 +1,32 @@
+Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
+~Ford F-150 Lightning (Standard & Extended Range 98/131 kWh)
+~Ford BECM and Dual Drive Units (Dual Motor AWD 433kW / 580hp)
+~Battery State of Charge, Pack Temperatures, Inverter Telemetry, Towing Status
+000_State of Charge Display,SOC,0x224801,((A*256)+B)/500,0,100,%,7E4
+000_State of Charge BMS,BMS SOC,0x224804,((A*256)+B)/500,0,100,%,7E4
+000_Battery DC Voltage,BattV,0x22480D,((A*256)+B)/10,250,450,V,7E4
+000_Battery Current,BattA,0x22480C,(SIGNED(A)*256+B)/10,-750,750,A,7E4
+000_Battery Min Temperature,Batt Min,0x224802,(A*1.8)-40,-40,80,C,7E4
+000_Battery Max Temperature,Batt Max,0x224800,(A*1.8)-40,-40,80,C,7E4
+000_State of Health,SOH,0x224820,A*0.5,0,100,%,7E4
+000_Contactor Status,Contactor,0x224810,A,0,1,,7E4
+000_HV Isolation Resistance,HV Isol,0x224812,(A*256)+B,0,10000,kOhm,7E4
+000_Auxillary Battery Voltage,12V Batt,0x221146,((A*256)+B)/100,8,16,V,726
+000_Auxillary Battery SOC,12V SOC,0x221147,A,0,100,%,726
+000_Drive Motor Speed Front,Front RPM,0x221E1C,SIGNED(A)*256+B,-15000,15000,RPM,7E2
+000_Drive Motor Torque Front,Front Tq,0x221E1E,(SIGNED(A)*256+B)/2,-600,600,Nm,7E2
+000_Motor Inverter Temperature Front,Inv Temp F,0x221E20,A-40,-40,120,C,7E2
+000_Drive Motor Speed Rear,Rear RPM,0x221E1C,SIGNED(A)*256+B,-15000,15000,RPM,7E0
+000_Drive Motor Torque Rear,Rear Tq,0x221E1E,(SIGNED(A)*256+B)/2,-600,600,Nm,7E0
+000_Motor Inverter Temperature Rear,Inv Temp R,0x221E20,A-40,-40,120,C,7E0
+000_Accelerator Pedal Position,Accel Pedal,0x220200,A*100/255,0,100,%,7E0
+000_Vehicle Speed,Speed,0x220100,A,0,220,km/h,7E0
+000_Active Grill Shutter Duty Cycle,Grill Shutter,0x220707,A*0.5,0,100,%,7E0
+000_Outdoor Temperature,Outdoor,0x220100,A-40,-40,80,C,7E0
+000_Available Discharge Power,MaxPOWER,0x224814,((A*256)+B)/10,0,450,kW,7E4
+000_Available Charge Power,MaxREGEN,0x224816,((A*256)+B)/10,0,180,kW,7E4
+000_Battery Remaining Energy,Remaining,0x224805,((A*256)+B)/10,0,140,kWh,7E4
+000_Trailer Connected,Trailer,0x220450,A,0,1,,7E0
+000_Odometer,Odo,0x220201,((A*65536)+(B*256)+C),0,1000000,km,7E0
+004_CALC Battery Power,Power,0x224801,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-450,450,kW,7E4
+004_CALC Average Battery Pack Temperature,Batt Avg,0x224800,(val{000_Battery Min Temperature}+val{000_Battery Max Temperature})/2,-40,80,C,7E4

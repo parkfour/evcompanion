@@ -18,7 +18,17 @@ import java.io.File
 private val Context.presetPrefsDataStore by preferencesDataStore(name = "preset_prefs")
 
 private val BUNDLED_PRESET_NAMES = mapOf(
-    "ioniq5_awd_77kwh" to "Hyundai IONIQ 5 AWD 77kWh",
+    "ioniq5_awd_77kwh" to "Hyundai IONIQ 5 AWD (E-GMP 800V)",
+    "ioniq6_awd_77kwh" to "Hyundai IONIQ 6 AWD (E-GMP 800V)",
+    "kia_ev6_awd_77kwh" to "Kia EV6 AWD (E-GMP 800V)",
+    "kia_ev9_awd_99kwh" to "Kia EV9 AWD 99.8kWh (E-GMP 800V)",
+    "genesis_gv60_awd" to "Genesis GV60 AWD (E-GMP 800V)",
+    "hyundai_kona_ev_64kwh" to "Hyundai Kona EV 64kWh (400V FWD)",
+    "kia_niro_ev_64kwh" to "Kia Niro EV 64kWh (400V FWD)",
+    "kia_soul_ev_64kwh" to "Kia Soul EV 64kWh (400V FWD)",
+    "ford_mustang_mache" to "Ford Mustang Mach-E (Ford BECM)",
+    "ford_f150_lightning" to "Ford F-150 Lightning (Ford BECM)",
+    "vw_id4_82kwh" to "Volkswagen ID.4 82kWh (MEB Platform)",
     "generic_ev" to "Generic EV (standard SAE PIDs)",
 )
 
@@ -78,6 +88,37 @@ class PresetRepository(private val context: Context) {
         File(userPresetsDir, "$safeName.csv").writeText(csvText)
         reload()
         "user_$safeName"
+    }
+
+    /**
+     * Downloads a Torque-compatible PID CSV from [urlString] over HTTP/HTTPS, validates that it
+     * contains usable PID definitions, imports and activates it.
+     */
+    suspend fun downloadPresetFromUrl(urlString: String, customName: String? = null): Result<Preset> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = java.net.URL(urlString)
+            val connection = (url.openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "EVCompanion-Android")
+            }
+            val responseCode = connection.responseCode
+            if (responseCode !in 200..299) {
+                throw java.io.IOException("HTTP $responseCode: ${connection.responseMessage}")
+            }
+            val csvText = connection.inputStream.bufferedReader().use { it.readText() }
+            val derivedName = customName?.takeIf { it.isNotBlank() }
+                ?: url.path.substringAfterLast('/').removeSuffix(".csv").takeIf { it.isNotBlank() }
+                ?: "downloaded_preset"
+            val id = importPreset(derivedName, csvText)
+                ?: throw IllegalArgumentException("Downloaded file contains no usable PID rows")
+            val preset = _presets.value.firstOrNull { it.id == id }
+                ?: throw IllegalStateException("Preset $id failed to load after import")
+            setActivePreset(id)
+            preset
+        }
     }
 
     suspend fun deleteUserPreset(id: String) = withContext(Dispatchers.IO) {

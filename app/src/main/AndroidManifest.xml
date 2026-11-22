@@ -27,6 +27,11 @@
     <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
 
+    <!-- Lets apps signed with this app's key bind EvTelemetryBroadcastService. -->
+    <permission
+        android:name="${applicationId}.permission.READ_EV_TELEMETRY"
+        android:protectionLevel="signature" />
+
     <uses-feature android:name="android.hardware.bluetooth" android:required="true" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.software.car.templates_host" android:required="false" />
@@ -66,6 +71,16 @@
                      hands taps off to the driver's navigation app. Not NAVIGATION, so it doesn't
                      claim "navigate to..." voice requests and isn't Play-gated when sideloaded. -->
                 <category android:name="androidx.car.app.category.POI" />
+            </intent-filter>
+        </service>
+
+        <!-- Live telemetry for companion apps on this device; signature permission gates the bind. -->
+        <service
+            android:name=".ipc.EvTelemetryBroadcastService"
+            android:exported="true"
+            android:permission="${applicationId}.permission.READ_EV_TELEMETRY">
+            <intent-filter>
+                <action android:name="${applicationId}.action.BIND_EV_TELEMETRY" />
             </intent-filter>
         </service>
 

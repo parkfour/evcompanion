@@ -21,6 +21,11 @@ class ChargingDetector(
     private var streakIsCharging = false
     private var fired = false
 
+    /** Debounced charging state: flips only after [holdMillis] of the new state. */
+    @Volatile
+    var isCharging = false
+        private set
+
     /**
      * [chargeCurrentAmps] is positive into the pack (see VehicleProfile.chargeCurrent for the
      * car's own sign convention); null inputs count as "not charging".
@@ -35,6 +40,7 @@ class ChargingDetector(
         }
         val held = nowMillis - (streakStart ?: nowMillis) >= holdMillis
         if (!held) return false
+        isCharging = charging
 
         if (!charging) {
             fired = false

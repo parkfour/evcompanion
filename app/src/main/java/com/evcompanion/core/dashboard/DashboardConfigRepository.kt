@@ -81,6 +81,55 @@ class DashboardConfigRepository(private val context: Context) {
         reload()
     }
 
+    /** Returns the asset path of a bundled dashboard tailored for [presetId], if any. */
+    fun getBundledDashboardAssetForPreset(presetId: String?): String? = when (presetId) {
+        "hyundai_kona_ev_64kwh", "kia_niro_ev_64kwh", "kia_soul_ev_64kwh" -> "dashboards/hyundai_kona_ev_64kwh.json"
+        "kia_ev9_awd_99kwh" -> "dashboards/kia_ev9_awd_99kwh.json"
+        "genesis_gv60_awd" -> "dashboards/genesis_gv60_awd.json"
+        "ford_mustang_mache" -> "dashboards/ford_mustang_mache.json"
+        "ford_f150_lightning" -> "dashboards/ford_f150_lightning.json"
+        "vw_id4_82kwh" -> "dashboards/vw_id4_82kwh.json"
+        "ioniq5_awd_77kwh", "ioniq6_awd_77kwh", "kia_ev6_awd_77kwh" -> DEFAULT_ASSET_PATH
+        else -> null
+    }
+
+    /** True if a vehicle-specific layout is bundled for [presetId] distinct from default.json. */
+    fun hasBundledDashboardForPreset(presetId: String?): Boolean {
+        val asset = getBundledDashboardAssetForPreset(presetId)
+        return asset != null && asset != DEFAULT_ASSET_PATH
+    }
+
+    /**
+     * Applies the vehicle-tailored bundled dashboard for [presetId], or reverts to default.json
+     * if none or base E-GMP.
+     */
+    suspend fun applyBundledDashboard(presetId: String?): Boolean = withContext(Dispatchers.IO) {
+        val assetPath = getBundledDashboardAssetForPreset(presetId) ?: return@withContext false
+        if (assetPath == DEFAULT_ASSET_PATH) {
+            clearOverride()
+            return@withContext true
+        }
+        try {
+            val jsonText = context.assets.open(assetPath).bufferedReader().use { it.readText() }
+            importOverride(jsonText)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to apply bundled dashboard from $assetPath", e)
+            false
+        }
+    }
+
+    /** Returns the base bundled default dashboard config without modifying repository state. */
+    suspend fun getDefaultConfig(): DashboardConfig? = withContext(Dispatchers.IO) {
+        try {
+            val text = context.assets.open(DEFAULT_ASSET_PATH).bufferedReader().use { it.readText() }
+            DashboardConfigParser.parse(text).config
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to parse default config", e)
+            null
+        }
+    }
+
     /** Returns the raw JSON text of whichever dashboard configuration is currently active. */
     suspend fun getActiveConfigJsonText(): String = withContext(Dispatchers.IO) {
         if (overrideFile.exists()) {

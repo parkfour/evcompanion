@@ -63,6 +63,12 @@ data class VehicleProfile(
         val packCurrent: List<String> = listOf("Battery Current"),
         val energyDischarged: List<String> = listOf("Cumulative Energy Discharged"),
         val energyCharged: List<String> = listOf("Cumulative Energy Charged"),
+        val soc: List<String> = listOf("State of Charge Display", "State of Charge"),
+        /** Coldest HV battery module temperature. */
+        val packMinTemp: List<String> = listOf("Battery Min Temperature"),
+        val ambientTemp: List<String> = listOf("Outdoor Temperature", "Ambient Air Temperature"),
+        val cabinTemp: List<String> = listOf("Indoor Temperature"),
+        val cabinHumidity: List<String> = listOf("Indoor Relative Humidity"),
         /** One entry per drive motor; empty means "no motor-speed PIDs" (charging detection off). */
         val motorSpeeds: List<String> = emptyList(),
     )

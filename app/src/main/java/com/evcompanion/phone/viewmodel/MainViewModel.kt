@@ -14,6 +14,9 @@ import com.evcompanion.core.polling.DecodedValue
 import com.evcompanion.core.polling.ObdPollingService
 import com.evcompanion.core.preset.PidCategory
 import com.evcompanion.core.preset.Preset
+import com.evcompanion.core.preset.PresetCompatibilityAnalyzer
+import com.evcompanion.core.preset.PresetCompatibilityReport
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -146,6 +149,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteUserPreset(preset: Preset) = viewModelScope.launch {
         container.presetRepository.deleteUserPreset(preset.id)
+    }
+
+    val compatibilityReport: StateFlow<PresetCompatibilityReport?> = combine(
+        container.presetRepository.activePresetId,
+        container.presetRepository.presets,
+        container.dashboardConfigRepository.activeConfig,
+    ) { id, presets, activeConfig ->
+        val preset = presets.firstOrNull { it.id == id } ?: return@combine null
+        val config = activeConfig ?: container.dashboardConfigRepository.getDefaultConfig() ?: return@combine null
+        PresetCompatibilityAnalyzer.analyze(preset, config)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun hasBundledDashboard(presetId: String?): Boolean =
+        container.dashboardConfigRepository.hasBundledDashboardForPreset(presetId)
+
+    fun applyBundledVehicleDashboard(presetId: String) = viewModelScope.launch {
+        container.dashboardConfigRepository.applyBundledDashboard(presetId)
+    }
+
+    private val _isDownloadingPreset = MutableStateFlow(false)
+    val isDownloadingPreset: StateFlow<Boolean> = _isDownloadingPreset.asStateFlow()
+
+    private val _downloadError = MutableStateFlow<String?>(null)
+    val downloadError: StateFlow<String?> = _downloadError.asStateFlow()
+
+    fun downloadPresetFromUrl(urlString: String, customName: String? = null) = viewModelScope.launch {
+        _isDownloadingPreset.value = true
+        _downloadError.value = null
+        val result = container.presetRepository.downloadPresetFromUrl(urlString, customName)
+        _isDownloadingPreset.value = false
+        result.onFailure {
+            _downloadError.value = it.message ?: "Failed to download preset"
+        }
+    }
+
+    fun clearDownloadError() {
+        _downloadError.value = null
     }
 
     val debugFeaturesEnabled: StateFlow<Boolean> = com.evcompanion.core.debug.DebugFileLogger.enabled

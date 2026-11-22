@@ -1,0 +1,23 @@
+{
+  "name": "Volkswagen ID.4 (MEB)",
+  "roles": {
+    "speed": ["000_Vehicle Speed", "Vehicle Speed"],
+    "packPower": ["Battery Power", "000_Battery Power", "004_CALC Battery Power"],
+    "packCurrent": ["Battery Current", "000_Battery Current"],
+    "soc": ["State of Charge Display", "000_State of Charge Display", "SOC"],
+    "packMinTemp": ["Battery Min Temperature", "000_Battery Min Temperature"],
+    "ambientTemp": ["Outdoor Temperature", "000_Outdoor Temperature"],
+    "motorSpeeds": ["Drive Motor Speed Rear", "Drive Motor Speed Front"]
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": { "minChargeCurrentAmps": 1.5, "maxMotorRpm": 50, "holdSeconds": 30 },
+  "chargerLimits": {
+    "maxDcKw": 135,
+    "maxAcKw": 11.0
+  },
+  "ecus": [
+    { "header": "7E5", "name": "BECM (Battery)", "minIntervalMs": 100 },
+    { "header": "7E0", "name": "Drive Unit", "minIntervalMs": 100 },
+    { "header": "7E1", "name": "Thermal / HVAC", "minIntervalMs": 1000 }
+  ]
+}

@@ -27,10 +27,18 @@ class VehicleLocationProvider(private val context: Context) {
     val currentLocation: StateFlow<Location?> = _currentLocation.asStateFlow()
 
     private var isListening = false
+    @Volatile private var isSimulating = false
+
+    /** True when location updates are being driven by a playback/simulation session rather than real GNSS. */
+    val isSimulatingLocation: Boolean get() = isSimulating
 
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            _currentLocation.value = location
+            if (!isSimulating) {
+                _currentLocation.value = location
+            }
+            // Capture location into debug log so drives can be faithfully replayed with GPS movement
+            DebugFileLogger.i(tag, "LOC: ${location.latitude},${location.longitude},${location.altitude},${location.speed},${location.bearing},${location.accuracy}")
         }
 
         @Deprecated("Deprecated in Java")
@@ -111,5 +119,18 @@ class VehicleLocationProvider(private val context: Context) {
         } catch (e: Exception) {
             DebugFileLogger.w(tag, "Error stopping location listener: ${e.message}")
         }
+    }
+
+    /** Sets simulated location (e.g. during replay), updating subscribers. */
+    fun setSimulatedLocation(location: Location) {
+        isSimulating = true
+        _currentLocation.value = location
+    }
+
+    /** Clears simulation override and reverts to real location updates. */
+    fun clearSimulatedLocation() {
+        if (!isSimulating) return
+        isSimulating = false
+        updateLastKnownLocation()
     }
 }

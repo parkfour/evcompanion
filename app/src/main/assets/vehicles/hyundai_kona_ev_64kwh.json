@@ -1,0 +1,26 @@
+{
+  "name": "Hyundai Kona EV (400V)",
+  "roles": {
+    "speed": ["000_Vehicle Speed", "Vehicle Speed"],
+    "odometer": ["002_Odometer", "Odometer"],
+    "packPower": ["Battery Power", "000_Battery Power"],
+    "packCurrent": ["Battery Current", "000_Battery Current"],
+    "energyDischarged": ["Cumulative Energy Discharged", "000_Cumulative Energy Discharged"],
+    "energyCharged": ["Cumulative Energy Charged", "000_Cumulative Energy Charged"],
+    "soc": ["State of Charge Display", "000_State of Charge Display", "SOC"],
+    "packMinTemp": ["Battery Min Temperature", "000_Battery Min Temperature"],
+    "ambientTemp": ["Outdoor Temperature", "000_Outdoor Temperature"],
+    "motorSpeeds": ["Drive Motor Speed Front", "000_Drive Motor Speed Front"]
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": { "minChargeCurrentAmps": 1.5, "maxMotorRpm": 50, "holdSeconds": 30 },
+  "chargerLimits": {
+    "maxDcKw": 77,
+    "maxAcKw": 11.0
+  },
+  "ecus": [
+    { "header": "7E4", "name": "BMS (Battery)", "minIntervalMs": 100 },
+    { "header": "7E2", "name": "MCU (Front Motor)", "minIntervalMs": 100 },
+    { "header": "7E5", "name": "OBC / VCU" }
+  ]
+}

@@ -1,0 +1,133 @@
+package com.evcompanion.core.preset
+
+import com.evcompanion.core.dashboard.DashboardConfigParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class PresetCompatibilityAnalyzerTest {
+
+    private fun loadPreset(assetFileName: String): Preset {
+        val file = File("src/main/assets/presets/$assetFileName")
+        assertTrue("Preset file $assetFileName must exist", file.exists())
+        val result = TorquePresetParser.parse(file.readText())
+        assertTrue("Preset $assetFileName must have rows", result.rows.isNotEmpty())
+        return Preset(assetFileName.removeSuffix(".csv"), assetFileName, result.rows)
+    }
+
+    private fun loadDashboard(assetFileName: String) =
+        assertNotNull(DashboardConfigParser.parse(File("src/main/assets/dashboards/$assetFileName").readText()).config)
+            .let { DashboardConfigParser.parse(File("src/main/assets/dashboards/$assetFileName").readText()).config!! }
+
+    @Test
+    fun `all bundled CSV presets parse cleanly with usable PIDs`() {
+        val presetsDir = File("src/main/assets/presets")
+        assertTrue(presetsDir.exists())
+        val csvFiles = presetsDir.listFiles { f -> f.extension == "csv" }?.toList().orEmpty()
+        assertTrue("Expected at least 11 preset CSVs, got ${csvFiles.size}", csvFiles.size >= 11)
+
+        csvFiles.forEach { file ->
+            val result = TorquePresetParser.parse(file.readText())
+            assertTrue("Preset ${file.name} should yield PID rows", result.rows.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `all bundled JSON dashboards parse successfully`() {
+        val dashboardsDir = File("src/main/assets/dashboards")
+        assertTrue(dashboardsDir.exists())
+        val jsonFiles = dashboardsDir.listFiles { f -> f.extension == "json" }?.toList().orEmpty()
+        assertTrue("Expected at least 6 dashboard JSONs, got ${jsonFiles.size}", jsonFiles.size >= 6)
+
+        jsonFiles.forEach { file ->
+            val result = DashboardConfigParser.parse(file.readText())
+            assertNotNull("Dashboard ${file.name} must parse into a non-null config", result.config)
+            assertTrue("Dashboard ${file.name} must have pages", result.config!!.pages.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `IONIQ 5 preset has 100 percent full compatibility with default dashboard`() {
+        val preset = loadPreset("ioniq5_awd_77kwh.csv")
+        val dashboard = loadDashboard("default.json")
+
+        val report = PresetCompatibilityAnalyzer.analyze(preset, dashboard)
+
+        assertTrue(report.isFullyCompatible)
+        assertEquals(0, report.partiallySupportedTiles)
+        assertEquals(0, report.unsupportedTiles)
+        assertEquals(100, report.compatibilityPercentage)
+    }
+
+    @Test
+    fun `Kona EV marks rear motor as partial on default dashboard, but 100 percent on tailored dashboard`() {
+        val konaPreset = loadPreset("hyundai_kona_ev_64kwh.csv")
+        val defaultDash = loadDashboard("default.json")
+
+        val reportDefault = PresetCompatibilityAnalyzer.analyze(konaPreset, defaultDash)
+        assertFalse("Kona EV should not be 100% compatible with default dual-motor layout", reportDefault.isFullyCompatible)
+        val motorTile = reportDefault.tiles.firstOrNull { it.tileId == "motor_rpm" }
+        assertNotNull(motorTile)
+        assertEquals(TileCompatibilityStatus.PARTIALLY_SUPPORTED, motorTile!!.status)
+        assertTrue(motorTile.missingFields.any { it.contains("REAR", ignoreCase = true) })
+        assertTrue("Kona EV should report OBC Pilot as extra sensor", reportDefault.extraSensors.any { it.contains("Pilot", ignoreCase = true) })
+
+        val konaDash = loadDashboard("hyundai_kona_ev_64kwh.json")
+        val reportKona = PresetCompatibilityAnalyzer.analyze(konaPreset, konaDash)
+        val konaMotorTile = reportKona.tiles.firstOrNull { it.tileId == "motor_rpm" }
+        assertNotNull(konaMotorTile)
+        assertEquals(TileCompatibilityStatus.FULLY_SUPPORTED, konaMotorTile!!.status)
+    }
+
+    @Test
+    fun `Genesis GV60 reports Boost Mode as an extra sensor against default dashboard`() {
+        val gv60Preset = loadPreset("genesis_gv60_awd.csv")
+        val defaultDash = loadDashboard("default.json")
+
+        val reportDefault = PresetCompatibilityAnalyzer.analyze(gv60Preset, defaultDash)
+        assertTrue(reportDefault.extraSensors.any { it.contains("Boost Mode", ignoreCase = true) })
+
+        val gv60Dash = loadDashboard("genesis_gv60_awd.json")
+        val reportGv60 = PresetCompatibilityAnalyzer.analyze(gv60Preset, gv60Dash)
+        val boostTile = reportGv60.tiles.firstOrNull { it.tileId == "boost_mode" }
+        assertNotNull(boostTile)
+        assertEquals(TileCompatibilityStatus.FULLY_SUPPORTED, boostTile!!.status)
+    }
+
+    @Test
+    fun `Ford Mustang Mach-E identifies Ford specific telemetry and extra sensors`() {
+        val machePreset = loadPreset("ford_mustang_mache.csv")
+        val defaultDash = loadDashboard("default.json")
+
+        val reportDefault = PresetCompatibilityAnalyzer.analyze(machePreset, defaultDash)
+        assertTrue("Expected extra sensors in Mach-E", reportDefault.extraSensors.isNotEmpty())
+        assertTrue(reportDefault.extraSensors.any { it.contains("Contactor", ignoreCase = true) })
+        assertTrue(reportDefault.extraSensors.any { it.contains("Isolation", ignoreCase = true) })
+        assertTrue(reportDefault.extraSensors.any { it.contains("Grill Shutter", ignoreCase = true) })
+
+        val macheDash = loadDashboard("ford_mustang_mache.json")
+        val reportMache = PresetCompatibilityAnalyzer.analyze(machePreset, macheDash)
+        val hvStatusTile = reportMache.tiles.firstOrNull { it.tileId == "contactors_and_isolation" }
+        assertNotNull(hvStatusTile)
+        assertEquals(TileCompatibilityStatus.FULLY_SUPPORTED, hvStatusTile!!.status)
+    }
+
+    @Test
+    fun `VW ID4 identifies MEB heat pump and power limits telemetry`() {
+        val id4Preset = loadPreset("vw_id4_82kwh.csv")
+        val defaultDash = loadDashboard("default.json")
+
+        val reportDefault = PresetCompatibilityAnalyzer.analyze(id4Preset, defaultDash)
+        assertTrue(reportDefault.extraSensors.any { it.contains("Heat Pump", ignoreCase = true) })
+        assertTrue(reportDefault.extraSensors.any { it.contains("PTC Cabin Heater", ignoreCase = true) })
+
+        val id4Dash = loadDashboard("vw_id4_82kwh.json")
+        val reportId4 = PresetCompatibilityAnalyzer.analyze(id4Preset, id4Dash)
+        val hvacTile = reportId4.tiles.firstOrNull { it.tileId == "thermal_power" }
+        assertNotNull(hvacTile)
+        assertEquals(TileCompatibilityStatus.FULLY_SUPPORTED, hvacTile!!.status)
+    }
+}

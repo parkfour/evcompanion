@@ -38,7 +38,7 @@ class AppContainer(private val context: Context) {
     val vehicleLocationProvider = VehicleLocationProvider(context)
     val evChargerRepository = EvChargerRepository(context, vehicleLocationProvider, appScope)
     val pollingEngine = PollingEngine(
-        transportFactory = ObdTransportFactory(context),
+        transportFactory = ObdTransportFactory(context, vehicleLocationProvider),
         scope = appScope,
         lastDeviceRepository = lastObdDeviceRepository,
     )

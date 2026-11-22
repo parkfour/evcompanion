@@ -63,6 +63,11 @@ object VehicleProfileParser {
             packCurrent = names("packCurrent", d.packCurrent),
             energyDischarged = names("energyDischarged", d.energyDischarged),
             energyCharged = names("energyCharged", d.energyCharged),
+            soc = names("soc", d.soc),
+            packMinTemp = names("packMinTemp", d.packMinTemp),
+            ambientTemp = names("ambientTemp", d.ambientTemp),
+            cabinTemp = names("cabinTemp", d.cabinTemp),
+            cabinHumidity = names("cabinHumidity", d.cabinHumidity),
             motorSpeeds = names("motorSpeeds", d.motorSpeeds),
         )
     }

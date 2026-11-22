@@ -1,0 +1,27 @@
+{
+  "name": "Genesis GV60 (E-GMP)",
+  "roles": {
+    "speed": ["Real Vehicle Speed", "Vehicle Speed"],
+    "odometer": ["002_Odometer", "Odometer"],
+    "packPower": ["Battery Power"],
+    "packCurrent": ["Battery Current"],
+    "energyDischarged": ["Cumulative Energy Discharged"],
+    "energyCharged": ["Cumulative Energy Charged"],
+    "motorSpeeds": ["Drive Motor Speed Front", "Drive Motor Speed Rear"]
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": { "minChargeCurrentAmps": 1.5, "maxMotorRpm": 50, "holdSeconds": 30 },
+  "chargerLimits": {
+    "maxDcKw": 235,
+    "maxAcKw": 10.9,
+    "networks": [
+      { "match": "Tesla-only", "exclude": true },
+      { "match": "Tesla", "maxKw": 96 }
+    ]
+  },
+  "ecus": [
+    { "header": "7E4", "name": "BMS (Battery)", "minIntervalMs": 100 },
+    { "header": "7E2", "name": "MCU (Motor/Inverter)", "minIntervalMs": 100 },
+    { "header": "7E5", "name": "VCU (Vehicle Control)" }
+  ]
+}

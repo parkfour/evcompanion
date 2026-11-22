@@ -120,7 +120,13 @@ class ObdPollingService : Service() {
             val intent = Intent(context, ObdPollingService::class.java)
                 .setAction(ACTION_CONNECT)
                 .putExtra(EXTRA_DEVICE_ADDRESS, deviceAddress)
-            context.startForegroundService(intent)
+            // The process can now be started by a background bind (EvTelemetryBroadcastService),
+            // where Android 12+ refuses foreground-service starts - log instead of crashing.
+            try {
+                context.startForegroundService(intent)
+            } catch (e: IllegalStateException) {
+                DebugFileLogger.w(TAG, "Cannot start ObdPollingService from background: ${e.message}")
+            }
         }
 
         fun stop(context: Context) {

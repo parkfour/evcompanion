@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import com.evcompanion.core.location.VehicleLocationProvider
 import java.io.File
 
 /**
@@ -13,12 +14,24 @@ import java.io.File
  * rest of the app was built around so BLE support could be added without touching callers - a
  * [ReplayObdTransport] over a captured debug log hooks in here the same way.
  */
-open class ObdTransportFactory(private val context: Context?) {
+open class ObdTransportFactory(
+    private val context: Context?,
+    private val locationProvider: VehicleLocationProvider? = null,
+) {
 
     @SuppressLint("MissingPermission") // BLUETOOTH_CONNECT is checked before any connect() call
     open fun create(deviceAddress: String): ObdTransport {
         if (deviceAddress.startsWith(ReplayObdTransport.ADDRESS_PREFIX)) {
-            return ReplayObdTransport.fromFile(File(deviceAddress.removePrefix(ReplayObdTransport.ADDRESS_PREFIX)))
+            val transport = ReplayObdTransport.fromFile(File(deviceAddress.removePrefix(ReplayObdTransport.ADDRESS_PREFIX)))
+            locationProvider?.let { provider ->
+                transport.onLocationUpdated = { loc ->
+                    provider.setSimulatedLocation(loc)
+                }
+                transport.onDisconnected = {
+                    provider.clearSimulatedLocation()
+                }
+            }
+            return transport
         }
         val ctx = context ?: return FakeObdTransport()
         val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter

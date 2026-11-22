@@ -1,0 +1,204 @@
+{
+  "customPids": [],
+  "detailViews": {
+    "pack_power_detail": {
+      "label": "Pack Power",
+      "panels": [
+        { "type": "dial", "pidNames": ["Battery Power", "000_Battery Power"], "label": "POWER", "gaugeRange": [-300, 300] },
+        { "type": "value", "pidNames": ["Battery DC Voltage", "000_Battery DC Voltage"], "label": "VOLTAGE" },
+        { "type": "value", "pidNames": ["Battery Current", "000_Battery Current"], "label": "CURRENT" }
+      ]
+    },
+    "motor_rpm_detail": {
+      "label": "Motor RPM",
+      "panels": [
+        { "type": "dial", "pidNames": ["Drive Motor Speed Front", "000_Drive Motor Speed Front"], "label": "FRONT", "gaugeRange": [-15000, 15000] },
+        { "type": "dial", "pidNames": ["Drive Motor Speed Rear", "000_Drive Motor Speed Rear"], "label": "REAR", "gaugeRange": [-15000, 15000] }
+      ]
+    },
+    "inverter_temps_detail": {
+      "label": "Inverter Temperatures",
+      "panels": [
+        { "type": "dial", "pidNames": ["Motor Inverter Temperature Front", "000_Motor Inverter Temperature Front"], "label": "FRONT INV", "gaugeRange": [-40, 120] },
+        { "type": "dial", "pidNames": ["Motor Inverter Temperature Rear", "000_Motor Inverter Temperature Rear"], "label": "REAR INV", "gaugeRange": [-40, 120] }
+      ]
+    },
+    "pack_temps_detail": {
+      "label": "Pack Temperatures",
+      "panels": [
+        { "type": "graph", "label": "Last 5 minutes", "windowSeconds": 300, "series": [
+          { "pidNames": ["Battery Min Temperature", "000_Battery Min Temperature"], "label": "MIN", "color": "#5AAAFF" },
+          { "pidNames": ["Battery Max Temperature", "000_Battery Max Temperature"], "label": "MAX", "color": "#FF825A" }
+        ] }
+      ]
+    }
+  },
+  "pages": [
+    {
+      "title": "Drive",
+      "label": "Drive",
+      "tiles": [
+        {
+          "id": "state_of_charge",
+          "label": "STATE OF CHARGE",
+          "values": [{ "pidNames": ["State of Charge Display", "000_State of Charge Display", "SOC"] }],
+          "gaugeRange": [0, 100],
+          "hero": { "type": "dial" }
+        },
+        {
+          "id": "efficiency",
+          "label": "EFFICIENCY",
+          "values": [
+            { "pidNames": ["Trip Efficiency", "004_CALC Trip Efficiency"], "sublabel": "TRIP AVG" },
+            { "pidNames": ["Instant Efficiency", "004_CALC Instant Efficiency"], "sublabel": "INSTANT" },
+            { "pidNames": ["Trip Distance", "004_CALC Trip Distance"], "sublabel": "TRIP" },
+            { "pidNames": ["Trip Energy", "004_CALC Trip Energy"], "sublabel": "NET kWh" }
+          ],
+          "gaugeRange": [0, 6],
+          "hero": { "type": "dial" }
+        },
+        {
+          "id": "pack_v_i_p",
+          "label": "PACK V / I / P",
+          "values": [
+            { "pidNames": ["Battery Power", "000_Battery Power"], "sublabel": "Power" },
+            { "pidNames": ["Battery DC Voltage", "000_Battery DC Voltage"], "sublabel": "Voltage" },
+            { "pidNames": ["Battery Current", "000_Battery Current"], "sublabel": "Current" }
+          ],
+          "detail": "pack_power_detail"
+        },
+        {
+          "id": "motor_rpm",
+          "label": "MOTORS / PEDAL",
+          "values": [
+            { "pidNames": ["Drive Motor Speed Front", "000_Drive Motor Speed Front"], "sublabel": "FRONT" },
+            { "pidNames": ["Drive Motor Speed Rear", "000_Drive Motor Speed Rear"], "sublabel": "REAR" },
+            { "pidNames": ["Accelerator Pedal Position", "000_Accelerator Pedal Position", "Accel Pedal"], "sublabel": "ACCEL" }
+          ],
+          "gaugeRange": [-15000, 15000],
+          "hero": { "type": "dial" },
+          "detail": "motor_rpm_detail"
+        }
+      ]
+    },
+    {
+      "title": "Cabin & Body",
+      "label": "Cabin & Body",
+      "tiles": [
+        {
+          "id": "battery_12v_driving",
+          "label": "12V BATTERY",
+          "values": [
+            { "pidNames": ["Auxillary Battery Voltage", "000_Auxillary Battery Voltage"], "sublabel": "VOLTS" },
+            { "pidNames": ["Auxillary Battery SOC", "000_Auxillary Battery SOC"], "sublabel": "SOC" }
+          ]
+        },
+        {
+          "id": "grill_shutter",
+          "label": "GRILL SHUTTER",
+          "values": [
+            { "pidNames": ["Active Grill Shutter Duty Cycle", "000_Active Grill Shutter Duty Cycle"], "sublabel": "DUTY" }
+          ],
+          "gaugeRange": [0, 100],
+          "hero": { "type": "dial" }
+        },
+        {
+          "id": "climate",
+          "label": "CLIMATE",
+          "values": [
+            { "pidNames": ["Outdoor Temperature", "000_Outdoor Temperature"], "sublabel": "Outdoor" }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Battery Health",
+      "label": "Battery Health",
+      "tiles": [
+        {
+          "id": "pack_temps",
+          "label": "PACK TEMPS",
+          "values": [
+            { "pidNames": ["Battery Min Temperature", "000_Battery Min Temperature"], "sublabel": "MIN" },
+            { "pidNames": ["Battery Max Temperature", "000_Battery Max Temperature"], "sublabel": "MAX" }
+          ],
+          "hero": {
+            "type": "graph",
+            "windowSeconds": 300,
+            "series": [
+              { "pidNames": ["Battery Min Temperature", "000_Battery Min Temperature"], "label": "MIN", "color": "#5AAAFF" },
+              { "pidNames": ["Battery Max Temperature", "000_Battery Max Temperature"], "label": "MAX", "color": "#FF825A" }
+            ]
+          },
+          "detail": "pack_temps_detail"
+        },
+        {
+          "id": "inverter_temps",
+          "label": "INVERTER TEMPS",
+          "values": [
+            { "pidNames": ["Motor Inverter Temperature Front", "000_Motor Inverter Temperature Front"], "sublabel": "FRONT" },
+            { "pidNames": ["Motor Inverter Temperature Rear", "000_Motor Inverter Temperature Rear"], "sublabel": "REAR" }
+          ],
+          "detail": "inverter_temps_detail"
+        },
+        {
+          "id": "contactors_and_isolation",
+          "label": "HV STATUS",
+          "values": [
+            { "pidNames": ["Contactor Status", "000_Contactor Status"], "sublabel": "CONTACTOR" },
+            { "pidNames": ["HV Isolation Resistance", "000_HV Isolation Resistance"], "sublabel": "ISOL kΩ" }
+          ]
+        },
+        {
+          "id": "battery_health",
+          "label": "BATTERY HEALTH",
+          "values": [
+            { "pidNames": ["State of Health", "000_State of Health"], "sublabel": "SOH" }
+          ],
+          "gaugeRange": [0, 100],
+          "hero": { "type": "dial" }
+        }
+      ]
+    },
+    {
+      "title": "Charging",
+      "label": "Charging",
+      "tiles": [
+        {
+          "id": "state_of_charge_charging",
+          "label": "STATE OF CHARGE",
+          "values": [{ "pidNames": ["State of Charge Display", "000_State of Charge Display", "SOC"] }],
+          "gaugeRange": [0, 100],
+          "hero": { "type": "dial" }
+        },
+        {
+          "id": "charging_power",
+          "label": "CHARGING POWER",
+          "values": [
+            { "pidNames": ["Battery Power", "000_Battery Power"], "sublabel": "ACTUAL", "negate": true }
+          ],
+          "gaugeRange": [0, 160],
+          "hero": { "type": "dial" }
+        },
+        {
+          "id": "voltage_current",
+          "label": "VOLTAGE / CURRENT",
+          "values": [
+            { "pidNames": ["Battery DC Voltage", "000_Battery DC Voltage"], "sublabel": "VOLTS" },
+            { "pidNames": ["Battery Current", "000_Battery Current"], "sublabel": "AMPS", "negate": true }
+          ],
+          "gaugeRange": [0, 500],
+          "hero": { "type": "dial" }
+        },
+        {
+          "id": "pack_temps_charging",
+          "label": "PACK TEMPS",
+          "values": [
+            { "pidNames": ["Battery Min Temperature", "000_Battery Min Temperature"], "sublabel": "MIN" },
+            { "pidNames": ["Battery Max Temperature", "000_Battery Max Temperature"], "sublabel": "MAX" }
+          ]
+        }
+      ]
+    }
+  ]
+}

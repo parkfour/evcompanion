@@ -9,9 +9,11 @@ rather than hardcoded per-screen. Imperial or metric units, chosen in the phone 
 separate choices for distance, temperature, tire pressure (psi, bar, kPa) and efficiency
 (mi/kWh, km/kWh, kWh/100km, Wh/mi, Wh/km).
 
-Built and tested against a Hyundai IONIQ 5 (AWD, 77.4 kWh pack). A `generic_ev.csv`
-preset ships alongside the IONIQ 5-specific one, but PID coverage and formulas for
-any other vehicle are unverified.
+Built and tested against a Hyundai IONIQ 5 (AWD, 77.4 kWh pack). Presets (with vehicle profiles
+and, where the layout differs, tailored dashboards) also ship for the IONIQ 6, Kia EV6/EV9,
+Genesis GV60, Kona/Niro/Soul EV 64 kWh, Ford Mustang Mach-E and F-150 Lightning, VW ID.4, and a
+`generic_ev.csv` SAE preset, but PID coverage and formulas for every car other than the IONIQ 5
+are unverified.
 
 ## Screenshots
 
@@ -73,7 +75,9 @@ Phone app:
    **Scan for BLE devices**. The app reconnects to the last working adapter on launch.
    Optionally, a BM6 / ANCEL BM200 12V battery monitor found by the same scan can be picked
    under **12V battery monitor**; its readings then show beside the car's on the 12V tile.
-3. In the **Preset** tab, choose the vehicle preset and Android Auto theme.
+3. In the **Preset** tab, choose the vehicle preset and Android Auto theme. The compatibility card
+   under the picker lists dashboard tiles the preset can't fill and extra sensors it offers;
+   **Use tailored vehicle layout** (when shown) swaps in that car's bundled dashboard.
 4. Open EV Companion from the Android Auto launcher in the car. Install it from the Play track
    or as the sideload APK; see "Android Auto category" below.
 
@@ -84,7 +88,8 @@ Both persist across restarts until you choose otherwise.
 
 - **PID file** - a Torque Pro-style custom-PID CSV
   (`Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header`). Use
-  **Import PID file (CSV)**; the import becomes the active preset. Re-importing a
+  **Import local PID file (CSV)**, or **Enter URL of PID file...** in the preset picker to
+  download one; the import becomes the active preset. Re-importing a
   file with the same name replaces it, and imported presets can be deleted. See
   `app/src/main/assets/presets/` for examples.
 - **Dashboard layout** - a JSON file with `pages` (each a list of `tiles`),
@@ -109,7 +114,9 @@ Turn on **Enable debugging features** (Preset tab) to:
 - write every adapter command/response to a capture log (`obd_debug_*.txt`, last 5 kept),
 - share the current log via the Android share sheet, and
 - replay a captured (or imported) log in place of a live adapter from the Connect tab,
-  which runs the whole app, including Android Auto, without a car.
+  which runs the whole app, including Android Auto, without a car. Captures also record GPS
+  fixes (`LOC:` lines, so a shared log contains your route); replay moves the app's own location
+  (nearby chargers) along them. Logs without `LOC:` lines keep the phone's real location.
 
 It is off by default; with it off, logs still go to logcat but nothing is written to disk.
 
@@ -246,7 +253,7 @@ so older Android Auto hosts can't run it). The trade-offs:
 
 ## Status
 
-Version 0.14.4. Actively developed for one vehicle and a small group of testers on Google Play
+Version 0.17.0. Actively developed for one vehicle and a small group of testers on Google Play
 closed (alpha) testing (`com.parkfour.evcompanion`). Also built as a sideload APK for the
 phone and the Desktop Head Unit. Not yet submitted to Google Play for public distribution.
 

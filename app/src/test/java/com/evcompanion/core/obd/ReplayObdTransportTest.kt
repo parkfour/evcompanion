@@ -65,4 +65,61 @@ class ReplayObdTransportTest {
 
         assertEquals(ObdConnectionState.Connected, transport.connectionState.value)
     }
+
+    @Test
+    fun `parses LOC lines from log with coordinates, speed, bearing and timestamp`() = runTest {
+        val log = listOf(
+            "14:32:10.100 I/BleObdTransport: TX: 22E004",
+            "14:32:10.200 I/VehicleLocation: LOC: 37.7749,-122.4194,15.0,25.5,180.0,4.0",
+            "14:32:11.200 I/VehicleLocation: LOC: 37.7755,-122.4190,15.5,26.0,182.0,3.5",
+        )
+        val transport = ReplayObdTransport(log)
+
+        assertEquals(2, transport.recordedLocations.size)
+        val pt1 = transport.recordedLocations[0]
+        assertEquals(37.7749, pt1.latitude, 1e-6)
+        assertEquals(-122.4194, pt1.longitude, 1e-6)
+        assertEquals(15.0, pt1.altitude, 1e-6)
+        assertEquals(25.5f, pt1.speed, 0.01f)
+        assertEquals(180.0f, pt1.bearing, 0.01f)
+        assertEquals(4.0f, pt1.accuracy, 0.01f)
+        assertEquals(14 * 3600000L + 32 * 60000L + 10 * 1000L + 200L, pt1.timestampMillis)
+    }
+
+    @Test
+    fun `steps through location points and notifies simulated location`() = runTest {
+        val log = listOf(
+            "14:32:10.200 I/VehicleLocation: LOC: 37.7749,-122.4194,15.0,25.5,180.0,4.0",
+        )
+        val transport = ReplayObdTransport(log)
+        val point = transport.recordedLocations[0]
+
+        transport.stepLocation(point)
+
+        assertEquals(point, transport.simulatedLocation.value)
+    }
+
+    @Test
+    fun `does not simulate location when the log has no LOC lines`() = runTest {
+        val transport = ReplayObdTransport(listOf("14:32:10.100 I/BleObdTransport: TX: 22E004"))
+        var updates = 0
+        transport.onLocationUpdated = { updates++ }
+
+        transport.startLocationPlayback()
+
+        org.junit.Assert.assertFalse(transport.isUsingRecordedLocations)
+        org.junit.Assert.assertNull(transport.simulatedLocation.value)
+        transport.stopLocationPlayback()
+    }
+
+    @Test
+    fun `calls onDisconnected when disconnect is invoked`() = runTest {
+        var disconnectedCalled = false
+        val transport = ReplayObdTransport(emptyList())
+        transport.onDisconnected = { disconnectedCalled = true }
+
+        transport.disconnect()
+
+        org.junit.Assert.assertTrue(disconnectedCalled)
+    }
 }
