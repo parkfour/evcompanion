@@ -17,6 +17,22 @@ import java.io.File
 
 private val Context.presetPrefsDataStore by preferencesDataStore(name = "preset_prefs")
 
+/** ~5x the largest bundled preset (ioniq5, 22 KB): room for big PID files, not for a runaway download. */
+private const val MAX_DOWNLOAD_CHARS = 128 * 1024
+
+/** Reads at most [limit] chars, failing rather than truncating a larger file into a broken preset. */
+internal fun java.io.Reader.readCapped(limit: Int): String {
+    val buf = CharArray(limit + 1)
+    var n = 0
+    while (n < buf.size) {
+        val read = read(buf, n, buf.size - n)
+        if (read < 0) break
+        n += read
+    }
+    if (n > limit) throw java.io.IOException("PID file is larger than ${limit / 1024} KB")
+    return String(buf, 0, n)
+}
+
 private val BUNDLED_PRESET_NAMES = mapOf(
     "ioniq5_awd_77kwh" to "Hyundai IONIQ 5 AWD (E-GMP 800V)",
     "ioniq6_awd_77kwh" to "Hyundai IONIQ 6 AWD (E-GMP 800V)",
@@ -108,7 +124,11 @@ class PresetRepository(private val context: Context) {
             if (responseCode !in 200..299) {
                 throw java.io.IOException("HTTP $responseCode: ${connection.responseMessage}")
             }
-            val csvText = connection.inputStream.bufferedReader().use { it.readText() }
+            val csvText = try {
+                connection.inputStream.bufferedReader().use { it.readCapped(MAX_DOWNLOAD_CHARS) }
+            } finally {
+                connection.disconnect()
+            }
             val derivedName = customName?.takeIf { it.isNotBlank() }
                 ?: url.path.substringAfterLast('/').removeSuffix(".csv").takeIf { it.isNotBlank() }
                 ?: "downloaded_preset"

@@ -89,7 +89,7 @@ Both persist across restarts until you choose otherwise.
 - **PID file** - a Torque Pro-style custom-PID CSV
   (`Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header`). Use
   **Import local PID file (CSV)**, or **Enter URL of PID file...** in the preset picker to
-  download one; the import becomes the active preset. Re-importing a
+  download one (128 KB max); the import becomes the active preset. Re-importing a
   file with the same name replaces it, and imported presets can be deleted. See
   `app/src/main/assets/presets/` for examples.
 - **Dashboard layout** - a JSON file with `pages` (each a list of `tiles`),
@@ -114,9 +114,9 @@ Turn on **Enable debugging features** (Preset tab) to:
 - write every adapter command/response to a capture log (`obd_debug_*.txt`, last 5 kept),
 - share the current log via the Android share sheet, and
 - replay a captured (or imported) log in place of a live adapter from the Connect tab,
-  which runs the whole app, including Android Auto, without a car. Captures also record GPS
-  fixes (`LOC:` lines, so a shared log contains your route); replay moves the app's own location
-  (nearby chargers) along them. Logs without `LOC:` lines keep the phone's real location.
+  which runs the whole app, including Android Auto, without a car. With **Add GPS data** on
+  (off by default) captures also record GPS fixes (`LOC:` lines, so a shared log contains your
+  route); replay moves the app's own location (nearby chargers) along them. Logs without `LOC:` lines keep the phone's real location.
 
 It is off by default; with it off, logs still go to logcat but nothing is written to disk.
 

@@ -42,6 +42,16 @@ object DebugFileLogger {
      */
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
+    private const val GPS_KEY = "debug_gps_enabled"
+    private val _gpsEnabled = MutableStateFlow(false)
+    /** "Add GPS data": also log location fixes (LOC: lines) so replay can move along the route. Off by default - a shared log would reveal where the user drove. */
+    val gpsEnabled: StateFlow<Boolean> = _gpsEnabled.asStateFlow()
+
+    fun setGpsEnabled(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(GPS_KEY, value).apply()
+        _gpsEnabled.value = value
+    }
+
     fun setEnabled(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED_KEY, value).apply()
         _enabled.value = value
@@ -51,6 +61,7 @@ object DebugFileLogger {
         synchronized(lock) {
             if (file != null) return
             _enabled.value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED_KEY, false)
+            _gpsEnabled.value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(GPS_KEY, false)
             val dir = context.getExternalFilesDir(null) ?: context.filesDir
             dir.mkdirs()
             trimOldLogs(dir)

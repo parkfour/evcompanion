@@ -38,7 +38,7 @@ class VehicleLocationProvider(private val context: Context) {
                 _currentLocation.value = location
             }
             // Capture location into debug log so drives can be faithfully replayed with GPS movement
-            DebugFileLogger.i(tag, "LOC: ${location.latitude},${location.longitude},${location.altitude},${location.speed},${location.bearing},${location.accuracy}")
+            if (DebugFileLogger.gpsEnabled.value) DebugFileLogger.i(tag, "LOC: ${location.latitude},${location.longitude},${location.altitude},${location.speed},${location.bearing},${location.accuracy}")
         }
 
         @Deprecated("Deprecated in Java")

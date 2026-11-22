@@ -73,6 +73,8 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
     val dashboardWarnings by viewModel.dashboardConfigWarnings.collectAsState()
     val presetImportError by viewModel.presetImportError.collectAsState()
     val debugEnabled by viewModel.debugFeaturesEnabled.collectAsState()
+    val debugGpsEnabled by viewModel.debugGpsEnabled.collectAsState()
+    var confirmTailoredLayout by remember { mutableStateOf(false) }
     val autoScanDtc by viewModel.autoScanDtcOnHero.collectAsState()
     val unitPrefs by viewModel.unitPreferences.collectAsState()
     var unitsExpanded by remember { mutableStateOf(false) }
@@ -101,6 +103,23 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
             downloadUrl = ""
             downloadCustomName = ""
         }
+    }
+
+    if (confirmTailoredLayout) {
+        AlertDialog(
+            onDismissRequest = { confirmTailoredLayout = false },
+            title = { Text("Replace your dashboard?") },
+            text = { Text("This replaces your imported dashboard layout with the tailored one for this vehicle. Your imported layout will be lost unless you still have its JSON file.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmTailoredLayout = false
+                    activeId?.let { viewModel.applyBundledVehicleDashboard(it) }
+                }) { Text("Replace") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmTailoredLayout = false }) { Text("Cancel") }
+            },
+        )
     }
 
     if (showUrlDialog) {
@@ -459,7 +478,13 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                                 ) {
                                     if (viewModel.hasBundledDashboard(activeId)) {
                                         OutlinedButton(
-                                            onClick = { activeId?.let { viewModel.applyBundledVehicleDashboard(it) } },
+                                            onClick = {
+                                                if (dashboardOverridden) {
+                                                    confirmTailoredLayout = true
+                                                } else {
+                                                    activeId?.let { viewModel.applyBundledVehicleDashboard(it) }
+                                                }
+                                            },
                                             modifier = Modifier.weight(1f),
                                         ) {
                                             Text("Use tailored vehicle layout")
@@ -824,6 +849,13 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                     headlineContent = { Text("Enable debugging features") },
                     supportingContent = { Text("Captures OBD traffic to a log file and shows the share and replay tools.") },
                     trailingContent = { Switch(checked = debugEnabled, onCheckedChange = viewModel::setDebugFeaturesEnabled) },
+                )
+            }
+            if (debugEnabled) item {
+                ListItem(
+                    headlineContent = { Text("Add GPS data") },
+                    supportingContent = { Text("Also logs location fixes so replay follows the route. Shared logs will show where you drove.") },
+                    trailingContent = { Switch(checked = debugGpsEnabled, onCheckedChange = viewModel::setDebugGpsEnabled) },
                 )
             }
             if (debugEnabled) item {

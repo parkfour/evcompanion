@@ -193,6 +193,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setDebugFeaturesEnabled(enabled: Boolean) =
         com.evcompanion.core.debug.DebugFileLogger.setEnabled(getApplication(), enabled)
 
+    val debugGpsEnabled: StateFlow<Boolean> = com.evcompanion.core.debug.DebugFileLogger.gpsEnabled
+
+    fun setDebugGpsEnabled(enabled: Boolean) =
+        com.evcompanion.core.debug.DebugFileLogger.setGpsEnabled(getApplication(), enabled)
+
     val unitPreferences: StateFlow<com.evcompanion.core.units.UnitPreferences> = container.dashboardLayoutConfig.unitPreferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.evcompanion.core.units.UnitPreferences.IMPERIAL)
 
