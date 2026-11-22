@@ -4,25 +4,91 @@
     "pack_power_detail": {
       "label": "Pack Power",
       "panels": [
-        { "type": "dial", "pidNames": ["Battery Power", "000_Battery Power"], "label": "POWER", "gaugeRange": [-250, 250] },
-        { "type": "value", "pidNames": ["Battery DC Voltage", "000_Battery DC Voltage"], "label": "VOLTAGE" },
-        { "type": "value", "pidNames": ["Battery Current", "000_Battery Current"], "label": "CURRENT" }
+        {
+          "type": "dial",
+          "pidNames": [
+            "Battery Power",
+            "000_Battery Power"
+          ],
+          "label": "POWER",
+          "gaugeRange": [
+            -250,
+            250
+          ]
+        },
+        {
+          "type": "value",
+          "pidNames": [
+            "Battery DC Voltage",
+            "000_Battery DC Voltage"
+          ],
+          "label": "VOLTAGE"
+        },
+        {
+          "type": "value",
+          "pidNames": [
+            "Battery Current",
+            "000_Battery Current"
+          ],
+          "label": "CURRENT"
+        }
       ]
     },
     "motor_rpm_detail": {
       "label": "Motor RPM",
       "panels": [
-        { "type": "dial", "pidNames": ["Drive Motor Speed Rear", "000_Drive Motor Speed Rear"], "label": "REAR", "gaugeRange": [-16000, 16000] },
-        { "type": "dial", "pidNames": ["Drive Motor Speed Front", "000_Drive Motor Speed Front"], "label": "FRONT", "gaugeRange": [-16000, 16000] }
+        {
+          "type": "dial",
+          "pidNames": [
+            "Drive Motor Speed Rear",
+            "000_Drive Motor Speed Rear"
+          ],
+          "label": "REAR",
+          "gaugeRange": [
+            -16000,
+            16000
+          ]
+        },
+        {
+          "type": "dial",
+          "pidNames": [
+            "Drive Motor Speed Front",
+            "000_Drive Motor Speed Front"
+          ],
+          "label": "FRONT",
+          "gaugeRange": [
+            -16000,
+            16000
+          ]
+        }
       ]
     },
     "pack_temps_detail": {
       "label": "Pack Temperatures",
       "panels": [
-        { "type": "graph", "label": "Last 5 minutes", "windowSeconds": 300, "series": [
-          { "pidNames": ["Battery Min Temperature", "000_Battery Min Temperature"], "label": "MIN", "color": "#5AAAFF" },
-          { "pidNames": ["Battery Max Temperature", "000_Battery Max Temperature"], "label": "MAX", "color": "#FF825A" }
-        ] }
+        {
+          "type": "graph",
+          "label": "Last 5 minutes",
+          "windowSeconds": 300,
+          "series": [
+            {
+              "pidNames": [
+                "Battery Min Temperature",
+                "000_Battery Min Temperature"
+              ],
+              "label": "MIN",
+              "color": "#5AAAFF"
+            },
+            {
+              "pidNames": [
+                "Battery Max Temperature",
+                "000_Battery Max Temperature"
+              ],
+              "label": "MAX",
+              "color": "#FF825A"
+            }
+          ]
+        }
       ]
     }
   },
@@ -32,31 +98,110 @@
       "label": "Drive",
       "tiles": [
         {
+          "id": "nearby_chargers",
+          "label": "CHARGERS",
+          "values": [
+            {
+              "pidNames": [
+                "State of Charge Display",
+                "SOC"
+              ]
+            }
+          ],
+          "gaugeRange": [
+            0,
+            100
+          ],
+          "hero": {
+            "type": "dial"
+          }
+        },
+        {
           "id": "state_of_charge",
           "label": "STATE OF CHARGE",
-          "values": [{ "pidNames": ["State of Charge Display", "000_State of Charge Display", "SOC"] }],
-          "gaugeRange": [0, 100],
-          "hero": { "type": "dial" }
+          "values": [
+            {
+              "pidNames": [
+                "State of Charge Display",
+                "000_State of Charge Display",
+                "SOC"
+              ]
+            }
+          ],
+          "gaugeRange": [
+            0,
+            100
+          ],
+          "hero": {
+            "type": "dial"
+          }
         },
         {
           "id": "efficiency",
           "label": "EFFICIENCY",
           "values": [
-            { "pidNames": ["Trip Efficiency", "004_CALC Trip Efficiency"], "sublabel": "TRIP AVG" },
-            { "pidNames": ["Instant Efficiency", "004_CALC Instant Efficiency"], "sublabel": "INSTANT" },
-            { "pidNames": ["Trip Distance", "004_CALC Trip Distance"], "sublabel": "TRIP" },
-            { "pidNames": ["Trip Energy", "004_CALC Trip Energy"], "sublabel": "NET kWh" }
+            {
+              "pidNames": [
+                "Trip Efficiency",
+                "004_CALC Trip Efficiency"
+              ],
+              "sublabel": "TRIP AVG"
+            },
+            {
+              "pidNames": [
+                "Instant Efficiency",
+                "004_CALC Instant Efficiency"
+              ],
+              "sublabel": "INSTANT"
+            },
+            {
+              "pidNames": [
+                "Trip Distance",
+                "004_CALC Trip Distance"
+              ],
+              "sublabel": "TRIP"
+            },
+            {
+              "pidNames": [
+                "Trip Energy",
+                "004_CALC Trip Energy"
+              ],
+              "sublabel": "NET kWh"
+            }
           ],
-          "gaugeRange": [0, 6],
-          "hero": { "type": "dial" }
+          "gaugeRange": [
+            0,
+            6
+          ],
+          "hero": {
+            "type": "dial"
+          }
         },
         {
           "id": "pack_v_i_p",
           "label": "PACK V / I / P",
           "values": [
-            { "pidNames": ["Battery Power", "000_Battery Power"], "sublabel": "Power" },
-            { "pidNames": ["Battery DC Voltage", "000_Battery DC Voltage"], "sublabel": "Voltage" },
-            { "pidNames": ["Battery Current", "000_Battery Current"], "sublabel": "Current" }
+            {
+              "pidNames": [
+                "Battery Power",
+                "000_Battery Power"
+              ],
+              "sublabel": "Power"
+            },
+            {
+              "pidNames": [
+                "Battery DC Voltage",
+                "000_Battery DC Voltage"
+              ],
+              "sublabel": "Voltage"
+            },
+            {
+              "pidNames": [
+                "Battery Current",
+                "000_Battery Current"
+              ],
+              "sublabel": "Current"
+            }
           ],
           "detail": "pack_power_detail"
         },
@@ -64,12 +209,36 @@
           "id": "motor_rpm",
           "label": "MOTORS / PEDAL",
           "values": [
-            { "pidNames": ["Drive Motor Speed Rear", "000_Drive Motor Speed Rear"], "sublabel": "REAR" },
-            { "pidNames": ["Drive Motor Speed Front", "000_Drive Motor Speed Front"], "sublabel": "FRONT" },
-            { "pidNames": ["Accelerator Pedal Position", "000_Accelerator Pedal Position", "Accel Pedal"], "sublabel": "ACCEL" }
+            {
+              "pidNames": [
+                "Drive Motor Speed Rear",
+                "000_Drive Motor Speed Rear"
+              ],
+              "sublabel": "REAR"
+            },
+            {
+              "pidNames": [
+                "Drive Motor Speed Front",
+                "000_Drive Motor Speed Front"
+              ],
+              "sublabel": "FRONT"
+            },
+            {
+              "pidNames": [
+                "Accelerator Pedal Position",
+                "000_Accelerator Pedal Position",
+                "Accel Pedal"
+              ],
+              "sublabel": "ACCEL"
+            }
           ],
-          "gaugeRange": [-16000, 16000],
-          "hero": { "type": "dial" },
+          "gaugeRange": [
+            -16000,
+            16000
+          ],
+          "hero": {
+            "type": "dial"
+          },
           "detail": "motor_rpm_detail"
         }
       ]
@@ -82,15 +251,33 @@
           "id": "thermal_power",
           "label": "HVAC POWER",
           "values": [
-            { "pidNames": ["Heat Pump Power", "000_Heat Pump Power"], "sublabel": "HP kW" },
-            { "pidNames": ["PTC Cabin Heater Power", "000_PTC Cabin Heater Power"], "sublabel": "PTC kW" }
+            {
+              "pidNames": [
+                "Heat Pump Power",
+                "000_Heat Pump Power"
+              ],
+              "sublabel": "HP kW"
+            },
+            {
+              "pidNames": [
+                "PTC Cabin Heater Power",
+                "000_PTC Cabin Heater Power"
+              ],
+              "sublabel": "PTC kW"
+            }
           ]
         },
         {
           "id": "battery_12v_driving",
           "label": "12V BATTERY",
           "values": [
-            { "pidNames": ["Auxillary Battery Voltage", "000_Auxillary Battery Voltage"], "sublabel": "VOLTS" }
+            {
+              "pidNames": [
+                "Auxillary Battery Voltage",
+                "000_Auxillary Battery Voltage"
+              ],
+              "sublabel": "VOLTS"
+            }
           ]
         }
       ]
@@ -103,15 +290,41 @@
           "id": "pack_temps",
           "label": "PACK TEMPS",
           "values": [
-            { "pidNames": ["Battery Min Temperature", "000_Battery Min Temperature"], "sublabel": "MIN" },
-            { "pidNames": ["Battery Max Temperature", "000_Battery Max Temperature"], "sublabel": "MAX" }
+            {
+              "pidNames": [
+                "Battery Min Temperature",
+                "000_Battery Min Temperature"
+              ],
+              "sublabel": "MIN"
+            },
+            {
+              "pidNames": [
+                "Battery Max Temperature",
+                "000_Battery Max Temperature"
+              ],
+              "sublabel": "MAX"
+            }
           ],
           "hero": {
             "type": "graph",
             "windowSeconds": 300,
             "series": [
-              { "pidNames": ["Battery Min Temperature", "000_Battery Min Temperature"], "label": "MIN", "color": "#5AAAFF" },
-              { "pidNames": ["Battery Max Temperature", "000_Battery Max Temperature"], "label": "MAX", "color": "#FF825A" }
+              {
+                "pidNames": [
+                  "Battery Min Temperature",
+                  "000_Battery Min Temperature"
+                ],
+                "label": "MIN",
+                "color": "#5AAAFF"
+              },
+              {
+                "pidNames": [
+                  "Battery Max Temperature",
+                  "000_Battery Max Temperature"
+                ],
+                "label": "MAX",
+                "color": "#FF825A"
+              }
             ]
           },
           "detail": "pack_temps_detail"
@@ -120,9 +333,27 @@
           "id": "cell_voltages_driving",
           "label": "CELL VOLTAGES",
           "values": [
-            { "pidNames": ["Minimum Cell Voltage", "000_Minimum Cell Voltage"], "sublabel": "MIN" },
-            { "pidNames": ["Maximum Cell Voltage", "000_Maximum Cell Voltage"], "sublabel": "MAX" },
-            { "pidNames": ["Battery Cell Voltage Deviation", "000_Battery Cell Voltage Deviation"], "sublabel": "DIFF" }
+            {
+              "pidNames": [
+                "Minimum Cell Voltage",
+                "000_Minimum Cell Voltage"
+              ],
+              "sublabel": "MIN"
+            },
+            {
+              "pidNames": [
+                "Maximum Cell Voltage",
+                "000_Maximum Cell Voltage"
+              ],
+              "sublabel": "MAX"
+            },
+            {
+              "pidNames": [
+                "Battery Cell Voltage Deviation",
+                "000_Battery Cell Voltage Deviation"
+              ],
+              "sublabel": "DIFF"
+            }
           ],
           "showUnits": false
         },
@@ -130,19 +361,44 @@
           "id": "power_limits",
           "label": "POWER LIMITS",
           "values": [
-            { "pidNames": ["Available Discharge Power", "000_Available Discharge Power"], "sublabel": "DISCHARGE" },
-            { "pidNames": ["Available Charge Power", "000_Available Charge Power"], "sublabel": "CHARGE" }
+            {
+              "pidNames": [
+                "Available Discharge Power",
+                "000_Available Discharge Power"
+              ],
+              "sublabel": "DISCHARGE"
+            },
+            {
+              "pidNames": [
+                "Available Charge Power",
+                "000_Available Charge Power"
+              ],
+              "sublabel": "CHARGE"
+            }
           ],
-          "hero": { "type": "dial" }
+          "hero": {
+            "type": "dial"
+          }
         },
         {
           "id": "battery_health",
           "label": "BATTERY HEALTH",
           "values": [
-            { "pidNames": ["State of Health", "000_State of Health"], "sublabel": "SOH" }
+            {
+              "pidNames": [
+                "State of Health",
+                "000_State of Health"
+              ],
+              "sublabel": "SOH"
+            }
           ],
-          "gaugeRange": [0, 100],
-          "hero": { "type": "dial" }
+          "gaugeRange": [
+            0,
+            100
+          ],
+          "hero": {
+            "type": "dial"
+          }
         }
       ]
     },
@@ -153,37 +409,185 @@
         {
           "id": "state_of_charge_charging",
           "label": "STATE OF CHARGE",
-          "values": [{ "pidNames": ["State of Charge Display", "000_State of Charge Display", "SOC"] }],
-          "gaugeRange": [0, 100],
-          "hero": { "type": "dial" }
+          "values": [
+            {
+              "pidNames": [
+                "State of Charge Display",
+                "000_State of Charge Display",
+                "SOC"
+              ]
+            }
+          ],
+          "gaugeRange": [
+            0,
+            100
+          ],
+          "hero": {
+            "type": "dial"
+          }
         },
         {
           "id": "charging_power",
           "label": "CHARGING POWER",
           "values": [
-            { "pidNames": ["Battery Power", "000_Battery Power"], "sublabel": "ACTUAL", "negate": true },
-            { "pidNames": ["Max Charge Power Limit", "000_Max Charge Power Limit"], "sublabel": "MAX kW" }
+            {
+              "pidNames": [
+                "Battery Power",
+                "000_Battery Power"
+              ],
+              "sublabel": "ACTUAL",
+              "negate": true
+            },
+            {
+              "pidNames": [
+                "Max Charge Power Limit",
+                "000_Max Charge Power Limit"
+              ],
+              "sublabel": "MAX kW"
+            }
           ],
-          "gaugeRange": [0, 175],
-          "hero": { "type": "dial" }
+          "gaugeRange": [
+            0,
+            175
+          ],
+          "hero": {
+            "type": "dial"
+          }
         },
         {
           "id": "voltage_current",
           "label": "VOLTAGE / CURRENT",
           "values": [
-            { "pidNames": ["Battery DC Voltage", "000_Battery DC Voltage"], "sublabel": "VOLTS" },
-            { "pidNames": ["Battery Current", "000_Battery Current"], "sublabel": "AMPS", "negate": true }
+            {
+              "pidNames": [
+                "Battery DC Voltage",
+                "000_Battery DC Voltage"
+              ],
+              "sublabel": "VOLTS"
+            },
+            {
+              "pidNames": [
+                "Battery Current",
+                "000_Battery Current"
+              ],
+              "sublabel": "AMPS",
+              "negate": true
+            }
           ],
-          "gaugeRange": [0, 500],
-          "hero": { "type": "dial" }
+          "gaugeRange": [
+            0,
+            500
+          ],
+          "hero": {
+            "type": "dial"
+          }
         },
         {
           "id": "pack_temps_charging",
           "label": "PACK TEMPS",
           "values": [
-            { "pidNames": ["Battery Min Temperature", "000_Battery Min Temperature"], "sublabel": "MIN" },
-            { "pidNames": ["Battery Max Temperature", "000_Battery Max Temperature"], "sublabel": "MAX" }
+            {
+              "pidNames": [
+                "Battery Min Temperature",
+                "000_Battery Min Temperature"
+              ],
+              "sublabel": "MIN"
+            },
+            {
+              "pidNames": [
+                "Battery Max Temperature",
+                "000_Battery Max Temperature"
+              ],
+              "sublabel": "MAX"
+            }
           ]
+        }
+      ]
+    },
+    {
+      "title": "Diagnostics",
+      "label": "Diagnostics",
+      "tiles": [
+        {
+          "id": "diagnostics",
+          "label": "DIAGNOSTICS",
+          "values": [
+            {
+              "pidNames": [
+                "DTC Code Count",
+                "004_CALC DTC Code Count"
+              ],
+              "sublabel": "CODES"
+            }
+          ],
+          "extraNeedles": [
+            "Real Vehicle Speed",
+            "Vehicle Speed",
+            "Gear Position P"
+          ],
+          "backgroundColorRules": {
+            "rules": [
+              {
+                "pidNames": [
+                  "DTC Code Count",
+                  "004_CALC DTC Code Count"
+                ],
+                "compare": "gt",
+                "threshold": 0,
+                "color": "#DC3C3C"
+              },
+              {
+                "pidNames": [
+                  "DTC Scanned Clean",
+                  "004_CALC DTC Scanned Clean"
+                ],
+                "compare": "eq",
+                "threshold": 1,
+                "color": "#195A2D"
+              }
+            ],
+            "default": "#1C1C1C"
+          }
+        },
+        {
+          "id": "odometer",
+          "label": "ODOMETER",
+          "values": [
+            {
+              "pidNames": [
+                "002_Odometer",
+                "Odometer",
+                "001_Odometer"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "battery_health_diag",
+          "label": "BATTERY HEALTH",
+          "values": [
+            {
+              "pidNames": [
+                "State of Health",
+                "000_State of Health"
+              ],
+              "sublabel": "SOH"
+            },
+            {
+              "pidNames": [
+                "Battery Cell Voltage Deviation",
+                "000_Battery Cell Voltage Deviation"
+              ],
+              "sublabel": "DEV"
+            }
+          ],
+          "gaugeRange": [
+            0,
+            100
+          ],
+          "hero": {
+            "type": "dial"
+          }
         }
       ]
     }
