@@ -79,6 +79,37 @@ class PollingEngineTest {
     }
 
     @Test
+    fun `calculated rows can use sensor values and each sensor source is kept separately`() = runTest {
+        val fakeTransport = FakeObdTransport()
+        fakeTransport.respondTo("220101", "62 01 01 01 F4") // 500
+        val preset = Preset(
+            "sensor", "Sensor",
+            listOf(
+                PidRow("Battery Power", "Power", "0x220101", "7E4", Formula.parse("a*256+b"), -200.0, 200.0, "kW"),
+                PidRow("Power Plus Wind", "PW", null, null, Formula.parse("val{Battery Power}+val{Roof Wind}"), 0.0, 999.0, "kW"),
+            ),
+        )
+        val engine = PollingEngine(TestTransportFactory(fakeTransport), backgroundScope, timeProvider = { testScheduler.currentTime })
+        fun dv(name: String, v: Double) = DecodedValue(name, name, com.evcompanion.core.preset.PidCategory.BATTERY, v, "", 0L)
+        engine.setExternalValues("roof", mapOf("Roof Wind" to dv("Roof Wind", 7.0)))
+        engine.setExternalValues("bm6", mapOf("BM6 Voltage" to dv("BM6 Voltage", 12.6)))
+
+        engine.setActivePreset(preset)
+        engine.subscribeNames(setOf("Power Plus Wind"))
+        engine.connect("00:11:22:33:44:55")
+        runCurrent()
+
+        val values = engine.values.first { it.containsKey("Power Plus Wind") }
+        assertEquals(507.0, values["Power Plus Wind"]!!.value, 0.001)
+        assertEquals(12.6, values["BM6 Voltage"]!!.value, 0.001)
+
+        engine.setExternalValues("roof", emptyMap()) // one source going away leaves the other alone
+        assertTrue("Roof Wind" !in engine.values.value)
+        assertEquals(12.6, engine.values.value["BM6 Voltage"]!!.value, 0.001)
+        engine.disconnect()
+    }
+
+    @Test
     fun `subscribing only to a calculated row still queries its raw dependency`() = runTest {
         val fakeTransport = FakeObdTransport()
         fakeTransport.respondTo("220101", "62 01 01 01 F4") // a=1, b=244 -> 500

@@ -21,6 +21,11 @@ Subscriber Gradle: `buildFeatures { aidl = true }` plus the `org.jetbrains.kotli
 of the interface. Never reorder or remove anything. Older subscribers then keep working, though
 they need the new `EvTelemetryPacket.kt` to see new fields.
 
+**Mixed versions:** a subscriber built with a newer `EvTelemetryPacket.kt` than the installed EV
+Companion reads every field the older app didn't write as **0** (Android's past-the-end parcel
+read), not NaN or the Kotlin default. Check `packetVersion` (0 = pre-0.18, 2 = 0.18+) before
+trusting any field from the version-2 block. Bump `CURRENT_VERSION` with each appended block.
+
 ## Service behaviour
 
 - `registerCallback` immediately pushes the current packet, then one every **3 s**
@@ -51,13 +56,37 @@ they need the new `EvTelemetryPacket.kt` to see new fields.
 | `cabinTempCelsius` | `Indoor Temperature` (climate module) |
 | `cabinHumidityPercent` | `Indoor Relative Humidity` (climate module) |
 
+### Version 2 fields (EV Companion 0.18+, check `packetVersion >= 2`)
+
+| Field | Source / meaning |
+|---|---|
+| `packetVersion` | `CURRENT_VERSION` (2). Reads as 0 from an older EV Companion |
+| `vehicleSpeedKph` | Car speed PID (role `speed`), converted to km/h from mph when the PID is in mph |
+| `odometerKm` | Car odometer (role `odometer`), converted to km - diff two packets for distance |
+| `packMaxTempCelsius` | Hottest HV module (`Battery Max Temperature`) - high = DC charging will throttle |
+| `packVoltage` | HV pack voltage (`Battery DC Voltage`) |
+| `stateOfHealthPercent` | `State of Health` - scales usable capacity |
+| `remainingEnergyKwh` | BMS remaining energy (`Battery Remaining Energy`) |
+| `maxChargePowerKw` | BMS limit on power into the pack now (`Available Charge Power`): the charge-curve ceiling at this SOC/temperature; also caps regen |
+| `chargePort` | `CHARGE_PORT_UNKNOWN` (-1: preset has no plug PIDs - Ford, VW, generic), `NONE` (0), `AC` (1), `DC` (2). From `Normal`/`Rapid Charge Port` |
+| `cabinHeaterPowerKw` | PTC cabin heater draw (`PTC Cabin Heater Power`) - only the ID.4 preset has it so far |
+| `sensorValues` / `sensorUnits` | Bluetooth sensors the user added in EV Companion, keyed by value name (`BM6 Voltage`, `Ruuvi Pressure`, `BTHome Temperature`...), units alongside. Empty if none |
+
+- **Held charge values:** `socPercent`, `remainingEnergyKwh`, `stateOfHealthPercent`, the two
+  cumulative counters and `odometerKm` hold their last value read while `obdConnected` was true.
+  This covers the gap between drives, the reconnect at the next start, and an app restart (the
+  values are saved), so they never drop to NaN or jump. They're per car (`vehicleProfileId`).
+  While `obdConnected` is false, treat them as "last known", not live. After a reconnect,
+  `obdConnected` stays false until every held field has been read live again (at most 30 s),
+  so `true` means the whole charge dataset is live.
 - **Anything not reported is NaN** (PID missing from the preset, or nothing read yet). The
   generic preset has no SOC, pack temperature, cabin or power PIDs.
 - The counters are lifetime totals, so subtract two packets to get a segment's energy.
 - There is **no HVAC power PID** in the IONIQ 5 preset. Estimate HVAC load from ambient
   temperature, cabin temperature and humidity.
 - The PID behind each field comes from the vehicle profile's roles (`assets/vehicles/<presetId>.json`,
-  keys `soc`, `packMinTemp`, `ambientTemp`, `cabinTemp`, `cabinHumidity`, ...). A new car only needs
+  keys `soc`, `packMinTemp`, `ambientTemp`, `cabinTemp`, `cabinHumidity`, `packMaxTemp`, `packVoltage`,
+  `stateOfHealth`, `remainingEnergy`, `maxChargePower`, `acChargePort`, `dcChargePort`, `cabinHeaterPower`, ...). A new car only needs
   its profile, not code changes.
 
 ## Security and signing (open issue)

@@ -6,9 +6,15 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.util.Log
+import com.evcompanion.core.debug.DebugFileLogger
+import com.evcompanion.core.sensors.Advertisement
+import com.evcompanion.core.sensors.SensorDrivers
+import com.evcompanion.core.sensors.SensorHub
+import com.evcompanion.core.sensors.toHex
 import kotlinx.coroutines.delay
 
-data class BondedDevice(val name: String, val address: String)
+/** [advert] is set for BLE scan results - what sensor drivers recognise devices by. */
+data class BondedDevice(val name: String, val address: String, val advert: Advertisement? = null)
 
 /**
  * Lists already-paired Bluetooth Classic devices, and can also run a short BLE scan - many
@@ -43,7 +49,9 @@ class BluetoothDeviceRepository(private val context: Context) {
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val device = result.device
-                found[device.address] = BondedDevice(device.name ?: device.address, device.address)
+                val name = device.name ?: result.scanRecord?.deviceName
+                val advert = Advertisement(name, device.address, result.rssi, result.scanRecord?.bytes ?: ByteArray(0))
+                found[device.address] = BondedDevice(name ?: device.address, device.address, advert)
             }
         }
 
@@ -66,7 +74,21 @@ class BluetoothDeviceRepository(private val context: Context) {
         } finally {
             runCatching { scanner.stopScan(callback) }
         }
+        found.values.forEach { it.advert?.let(::logScanResult) }
         return found.values.toList()
+    }
+
+    /**
+     * One line per device seen, so a "my sensor isn't listed / isn't recognised" report shows
+     * what was actually nearby and its raw advertisement - enough to write a driver from.
+     */
+    private fun logScanResult(advert: Advertisement) {
+        val driver = SensorDrivers.recognize(advert)?.id ?: "-"
+        DebugFileLogger.i(
+            TAG,
+            "SCAN: name='${advert.name ?: ""}' addr=${SensorHub.shortAddress(advert.address)} rssi=${advert.rssi} " +
+                "driver=$driver adv=${advert.raw.toHex()}",
+        )
     }
 
     companion object {

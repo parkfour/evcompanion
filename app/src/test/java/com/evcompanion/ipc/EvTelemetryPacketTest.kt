@@ -49,6 +49,38 @@ class EvTelemetryPacketTest {
     }
 
     @Test
+    fun `version 2 fields - speed and odometer in km, charge port, BMS limits, sensors`() {
+        val rows2 = rows + listOf(
+            "001_Real Vehicle Speed", "002_Odometer (miles)", "000_Battery Max Temperature", "000_Battery DC Voltage",
+            "000_State of Health", "000_Battery Remaining Energy", "000_Available Charge Power",
+            "000_Normal Charge Port", "000_Rapid Charge Port",
+        )
+        val v = values + mapOf(
+            dv("001_Real Vehicle Speed", 50.0, "mph"), dv("002_Odometer (miles)", 1000.0, "mi"),
+            dv("000_Battery Max Temperature", 31.0), dv("000_Battery DC Voltage", 702.5), dv("000_State of Health", 97.5),
+            dv("000_Battery Remaining Energy", 41.2), dv("000_Available Charge Power", 180.0, "kW"),
+            dv("000_Normal Charge Port", 0.0), dv("000_Rapid Charge Port", 1.0),
+        )
+        val sensors = mapOf(dv("Ruuvi Pressure", 1013.2, "hPa"))
+        val p = EvTelemetryBroadcastService.buildTelemetryPacket(v, rows2, "x", VehicleProfile(), true, false, now, sensors)
+
+        assertEquals(EvTelemetryPacket.CURRENT_VERSION, p.packetVersion)
+        assertEquals(80.47f, p.vehicleSpeedKph, 0.01f)
+        assertEquals(1609.344, p.odometerKm, 1e-6)
+        assertEquals(31f, p.packMaxTempCelsius)
+        assertEquals(702.5f, p.packVoltage)
+        assertEquals(97.5f, p.stateOfHealthPercent)
+        assertEquals(41.2f, p.remainingEnergyKwh)
+        assertEquals(180f, p.maxChargePowerKw)
+        assertEquals(EvTelemetryPacket.CHARGE_PORT_DC, p.chargePort)
+        assertTrue(p.cabinHeaterPowerKw.isNaN()) // no such PID in this preset
+        assertEquals(1013.2f, p.sensorValues.getValue("Ruuvi Pressure"), 0.001f)
+        assertEquals("hPa", p.sensorUnits.getValue("Ruuvi Pressure"))
+        // Presets without charge-port PIDs say "unknown", not "unplugged".
+        assertEquals(EvTelemetryPacket.CHARGE_PORT_UNKNOWN, build().chargePort)
+    }
+
+    @Test
     fun `stale or disconnected data is not obdConnected`() {
         assertFalse(build(connected = false).obdConnected)
         assertFalse(build(v = mapOf(dv("000_State of Charge Display", 60.0, age = 20_000))).obdConnected)

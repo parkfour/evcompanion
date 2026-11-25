@@ -6,8 +6,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -16,6 +19,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.evcompanion.App
 import com.evcompanion.core.debug.DebugFileLogger
+import com.evcompanion.core.obd.ReplayObdTransport
 import com.evcompanion.phone.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,12 +51,14 @@ class ObdPollingService : Service() {
                     return START_NOT_STICKY
                 }
                 (application as App).container.pollingEngine.connectAsync(address)
-                (application as App).container.startBm6IfConfigured()
+                // A replay feeds recorded sensor packets itself - live sensors would clash with them.
+                val sensorHub = (application as App).container.sensorHub
+                if (address.startsWith(ReplayObdTransport.ADDRESS_PREFIX)) sensorHub.stop() else sensorHub.start()
             }
             ACTION_DISCONNECT -> {
                 serviceScope.launch {
                     runCatching { (application as App).container.pollingEngine.disconnect() }
-                    (application as App).container.bm6Monitor.stop()
+                    (application as App).container.sensorHub.stop()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -61,7 +67,24 @@ class ObdPollingService : Service() {
         return START_NOT_STICKY
     }
 
+    // Any Bluetooth link coming up (the car's head unit / Android Auto when the car turns on)
+    // means the adapter is probably awake again, so retry it if we'd given up.
+    private val btLinkReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            (application as App).container.pollingEngine.retryIfGaveUp()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Exported: sent by the Bluetooth process, and it's a protected broadcast so apps can't spoof it.
+        ContextCompat.registerReceiver(
+            this, btLinkReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED), ContextCompat.RECEIVER_EXPORTED,
+        )
+    }
+
     override fun onDestroy() {
+        unregisterReceiver(btLinkReceiver)
         serviceJob.cancel()
         super.onDestroy()
     }

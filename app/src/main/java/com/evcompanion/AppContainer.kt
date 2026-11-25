@@ -2,8 +2,6 @@ package com.evcompanion
 
 import android.content.Context
 import com.evcompanion.core.bluetooth.BluetoothDeviceRepository
-import com.evcompanion.core.bm6.Bm6DeviceRepository
-import com.evcompanion.core.bm6.Bm6Monitor
 import com.evcompanion.core.bluetooth.LastObdDeviceRepository
 import com.evcompanion.core.dashboard.DashboardConfigRepository
 import com.evcompanion.core.location.VehicleLocationProvider
@@ -14,6 +12,8 @@ import com.evcompanion.core.polling.ObdPollingService
 import com.evcompanion.core.polling.PollingEngine
 import com.evcompanion.core.preset.Preset
 import com.evcompanion.core.preset.PresetRepository
+import com.evcompanion.core.sensors.SensorHub
+import com.evcompanion.core.sensors.SensorRepository
 import com.evcompanion.core.settings.DashboardLayoutConfig
 import com.evcompanion.core.vehicle.VehicleProfileRepository
 import kotlinx.coroutines.CoroutineScope
@@ -37,18 +37,14 @@ class AppContainer(private val context: Context) {
     val vehicleProfileRepository = VehicleProfileRepository(context)
     val vehicleLocationProvider = VehicleLocationProvider(context)
     val evChargerRepository = EvChargerRepository(context, vehicleLocationProvider, appScope)
-    val pollingEngine = PollingEngine(
-        transportFactory = ObdTransportFactory(context, vehicleLocationProvider),
+    val pollingEngine: PollingEngine = PollingEngine(
+        // The lambda defers the sensorHub lookup to replay time - it's declared after the engine.
+        transportFactory = ObdTransportFactory(context, vehicleLocationProvider, replaySensorSink = { sensorHub }),
         scope = appScope,
         lastDeviceRepository = lastObdDeviceRepository,
     )
-    val bm6DeviceRepository = Bm6DeviceRepository(context)
-    val bm6Monitor = Bm6Monitor(context, pollingEngine::setExternalValues)
-
-    /** Starts the BM6 link if the user picked one; runs alongside the OBD connection (see ObdPollingService). */
-    fun startBm6IfConfigured() {
-        appScope.launch { bm6DeviceRepository.address.first()?.let(bm6Monitor::start) }
-    }
+    val sensorRepository = SensorRepository(context)
+    val sensorHub: SensorHub = SensorHub(context, sensorRepository, pollingEngine::setExternalValues, appScope)
 
     init {
         // Loaded here (not lazily from a ViewModel, unlike presetRepository) since the car-side
@@ -89,7 +85,9 @@ class AppContainer(private val context: Context) {
 
     fun reconnectLastDeviceIfPermitted() {
         if (!ObdPollingService.hasBluetoothPermission(context)) return
-        if (pollingEngine.connectionState.value !is ObdConnectionState.Disconnected) return
+        // Error = the last attempt gave up (adapter asleep after the previous drive): try again.
+        val state = pollingEngine.connectionState.value
+        if (state !is ObdConnectionState.Disconnected && state !is ObdConnectionState.Error) return
         appScope.launch {
             lastObdDeviceRepository.lastDeviceAddress.first()?.let { address ->
                 ObdPollingService.start(context, address)

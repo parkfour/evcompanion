@@ -33,12 +33,14 @@ object DebugFileLogger {
 
     private const val PREFS = "debug_prefs"
     private const val ENABLED_KEY = "debug_features_enabled"
+    private const val DEFAULT_ENABLED = true
 
-    private val _enabled = MutableStateFlow(false)
+    private val _enabled = MutableStateFlow(DEFAULT_ENABLED)
     /**
-     * The "Enable debugging features" toggle. Off by default for a release build: logcat still
-     * gets every line, but nothing is written to the capture file and the phone UI hides the
-     * share/replay actions. Persisted so a tester only flips it once.
+     * The "Enable debugging features" toggle. On by default while the app is in testing, so a
+     * tester's first "it doesn't work" report already carries a log (GPS stays a separate opt-in,
+     * see [gpsEnabled]). Off: logcat still gets every line, but nothing is written to the capture
+     * file and the phone UI hides the share/replay actions. Persisted once flipped.
      */
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
@@ -60,7 +62,7 @@ object DebugFileLogger {
     fun init(context: Context) {
         synchronized(lock) {
             if (file != null) return
-            _enabled.value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED_KEY, false)
+            _enabled.value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED_KEY, DEFAULT_ENABLED)
             _gpsEnabled.value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(GPS_KEY, false)
             val dir = context.getExternalFilesDir(null) ?: context.filesDir
             dir.mkdirs()
@@ -68,7 +70,19 @@ object DebugFileLogger {
             val name = "obd_debug_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.txt"
             file = File(dir, name)
         }
+        // Log times are time-of-day only; this anchors them to a date and says what produced them.
+        i(
+            "Session",
+            "SESSION: date=${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())} app=${appVersion(context)} " +
+                "android=${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) " +
+                "device=${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+        )
     }
+
+    private fun appVersion(context: Context): String = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        "${info.versionName} (${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)})"
+    }.getOrDefault("unknown")
 
     /** The log file for this app run, once [init] has been called - null before then. */
     fun currentLogFile(): File? = file

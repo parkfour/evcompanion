@@ -39,14 +39,18 @@ You can deny or revoke location permission at any time in Android Settings. The 
 app keeps working without it; only the nearby-charger list will be unavailable.
 
 ### Bluetooth
-The app uses Bluetooth only to find and connect to your OBD-II adapter. It lists nearby and
-paired Bluetooth devices so that you can pick your adapter; it does not store or transmit
-that list.
+The app uses Bluetooth only to find and connect to your OBD-II adapter and any optional
+sensors you pick (for example a 12V battery monitor). It lists nearby and paired Bluetooth
+devices so that you can pick them. It remembers only the devices you picked, and does not
+transmit the list, except inside a debug log you choose to send (see below).
 
 ### Debug logs and feedback (only if you choose to send them)
-If you turn on debug logging, the app saves logs of the data exchanged with your adapter in
-the app's private storage on your phone. It keeps only the most recent few sessions. These
-logs may contain vehicle data and the locations of chargers you navigated to.
+Debug logging is on by default while the app is in testing, and can be turned off in settings.
+The app saves logs of the data exchanged with your adapter and sensors in the app's private
+storage on your phone. It keeps only the most recent few sessions. These logs may contain
+vehicle data, the locations of chargers you navigated to, and the names and partial addresses
+of nearby Bluetooth devices seen when you scan. GPS positions are logged only if you turn on
+"Add GPS data".
 
 When you tap "Share debug log" or "Feedback", the app prepares a message containing the logs
 and basic technical details (app version, Android version and phone model) and opens your

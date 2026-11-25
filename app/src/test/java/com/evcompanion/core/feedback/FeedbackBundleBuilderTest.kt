@@ -28,7 +28,7 @@ class FeedbackBundleBuilderTest {
             metadataText = metadata,
             jsonText = json,
             pidsCsvText = pidsCsv,
-            logBytes = logBytes
+            logs = listOf("logs/obd_debug_1.txt" to logBytes),
         )
 
         assertTrue(zipFile.exists())
@@ -36,7 +36,7 @@ class FeedbackBundleBuilderTest {
         assertTrue(included.contains("device_info.txt"))
         assertTrue(included.contains("dashboard_config.json"))
         assertTrue(included.contains("active_pids.csv"))
-        assertTrue(included.contains("obd_traffic.log"))
+        assertTrue(included.contains("logs/obd_debug_1.txt"))
 
         // Read and verify zip contents
         ZipFile(zipFile).use { zf ->
@@ -55,7 +55,7 @@ class FeedbackBundleBuilderTest {
             val pidsContent = zf.getInputStream(pidsEntry).bufferedReader().readText()
             assertEquals(pidsCsv, pidsContent)
 
-            val logEntry = zf.getEntry("obd_traffic.log")
+            val logEntry = zf.getEntry("logs/obd_debug_1.txt")
             val logContent = zf.getInputStream(logEntry).bufferedReader().readText()
             assertTrue(logContent.contains("TX: 220101"))
         }
@@ -73,16 +73,16 @@ class FeedbackBundleBuilderTest {
             metadataText = metadata,
             jsonText = json,
             pidsCsvText = pidsCsv,
-            logBytes = null // User did NOT consent to OBD logs
+            logs = emptyList(), // User did NOT consent to OBD logs
         )
 
         assertTrue(zipFile.exists())
         assertEquals(3, included.size)
-        assertFalse(included.contains("obd_traffic.log"))
+        assertFalse(included.any { it.startsWith("logs/") })
 
         ZipFile(zipFile).use { zf ->
             assertEquals(3, zf.size())
-            val logEntry = zf.getEntry("obd_traffic.log")
+            val logEntry = zf.getEntry("logs/obd_debug_1.txt")
             assertTrue("obd_traffic.log must NOT be present in zip without consent", logEntry == null)
         }
     }
@@ -97,7 +97,6 @@ class FeedbackBundleBuilderTest {
             metadataText = metadata,
             jsonText = null,
             pidsCsvText = null,
-            logBytes = null
         )
 
         assertTrue(zipFile.exists())

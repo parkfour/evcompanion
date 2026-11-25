@@ -71,6 +71,18 @@ data class VehicleProfile(
         val cabinHumidity: List<String> = listOf("Indoor Relative Humidity"),
         /** One entry per drive motor; empty means "no motor-speed PIDs" (charging detection off). */
         val motorSpeeds: List<String> = emptyList(),
+        /** Hottest HV battery module temperature - what throttles fast charging. */
+        val packMaxTemp: List<String> = listOf("Battery Max Temperature"),
+        val packVoltage: List<String> = listOf("Battery DC Voltage"),
+        val stateOfHealth: List<String> = listOf("State of Health"),
+        /** BMS-reported energy left in the pack, kWh. */
+        val remainingEnergy: List<String> = listOf("Battery Remaining Energy"),
+        /** BMS limit on power into the pack right now (caps both charging and regen), kW. */
+        val maxChargePower: List<String> = listOf("Available Charge Power"),
+        /** 0/1 flags: AC (Type 1/2) and DC (CCS) charge plug connected. */
+        val acChargePort: List<String> = listOf("Normal Charge Port"),
+        val dcChargePort: List<String> = listOf("Rapid Charge Port"),
+        val cabinHeaterPower: List<String> = listOf("PTC Cabin Heater Power"),
     )
 
     data class ChargingDetection(

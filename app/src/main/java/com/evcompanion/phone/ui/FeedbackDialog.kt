@@ -115,8 +115,8 @@ fun FeedbackDialog(
                         onCheckedChange = { includeObdLogs = it }
                     )
                     Column(modifier = Modifier.padding(start = 4.dp)) {
-                        Text("Include OBD-II capture logs (Consent required)", style = MaterialTheme.typography.bodyMedium)
-                        Text("Raw vehicle ECU request/response hex packets. Contains no personal information.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Include capture logs (Consent required)", style = MaterialTheme.typography.bodyMedium)
+                        Text("Raw vehicle ECU and sensor packets from the last few runs, plus the names of nearby Bluetooth devices seen in a scan. GPS positions only if \"Add GPS data\" is on.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 

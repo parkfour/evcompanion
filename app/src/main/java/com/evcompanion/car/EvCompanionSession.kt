@@ -15,6 +15,8 @@ class EvCompanionSession : Session() {
         // The car host may bind before the phone Activity ever ran, so make sure presets are
         // loaded here too rather than assuming MainActivity already did it.
         lifecycleScope.launch { container.presetRepository.reload() }
+        // Android Auto starting = we're in the car, so pick the adapter back up if needed.
+        container.reconnectLastDeviceIfPermitted()
         return DashboardScreen(carContext, container)
     }
 }

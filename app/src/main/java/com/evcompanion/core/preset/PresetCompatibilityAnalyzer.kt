@@ -60,7 +60,8 @@ object PresetCompatibilityAnalyzer {
                 upper.contains("TRIP ENERGY") ||
                 upper.contains("DTC CODE COUNT") ||
                 upper.contains("DTC SCANNED CLEAN") ||
-                upper.startsWith("BM6")
+                // Bluetooth sensor values ("BM6 Voltage", "Ruuvi-2 Pressure"...) - not from the preset.
+                com.evcompanion.core.sensors.SensorDrivers.all.any { upper.startsWith(it.label.uppercase()) }
         }
 
         fun isPidAvailable(candidateNames: List<String>): Boolean {

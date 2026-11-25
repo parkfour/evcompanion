@@ -36,4 +36,47 @@ data class EvTelemetryPacket(
     val cabinTempCelsius: Float = Float.NaN,
     /** Cabin relative humidity (0-100); high values mean A/C dehumidifying even in mild weather. */
     val cabinHumidityPercent: Float = Float.NaN,
-) : Parcelable
+
+    // ---- Version 2 (EV Companion 0.18). Everything below is appended - never reorder. ----
+
+    /**
+     * [CURRENT_VERSION] when sent by EV Companion 0.18+. An older EV Companion doesn't write the
+     * fields below, and Android then reads them as 0 (not NaN, not their defaults) - so treat
+     * every field below as missing unless this is >= 2.
+     */
+    val packetVersion: Int = CURRENT_VERSION,
+    /** From the car's speed PID, converted to km/h (more reliable than GPS in tunnels/cities). */
+    val vehicleSpeedKph: Float = Float.NaN,
+    /** Car odometer converted to km - diff two packets for distance driven, independent of GPS. */
+    val odometerKm: Double = Double.NaN,
+    /** Hottest HV module - high values mean the car will throttle DC charging. */
+    val packMaxTempCelsius: Float = Float.NaN,
+    val packVoltage: Float = Float.NaN,
+    /** Battery state of health (0-100) - scales the usable capacity. */
+    val stateOfHealthPercent: Float = Float.NaN,
+    /** Energy left in the pack as the BMS reports it. */
+    val remainingEnergyKwh: Float = Float.NaN,
+    /**
+     * The BMS limit on power into the pack right now: the ceiling of the charge curve at this
+     * SOC/temperature while DC charging (also caps regen while driving).
+     */
+    val maxChargePowerKw: Float = Float.NaN,
+    /** [CHARGE_PORT_UNKNOWN], [CHARGE_PORT_NONE], [CHARGE_PORT_AC] or [CHARGE_PORT_DC] - which plug is in. */
+    val chargePort: Int = CHARGE_PORT_UNKNOWN,
+    /** Resistive (PTC) cabin heater draw - the biggest HVAC load in winter. Few presets have it. */
+    val cabinHeaterPowerKw: Float = Float.NaN,
+    /**
+     * Bluetooth sensors the user added in EV Companion, by value name (e.g. "Ruuvi Pressure",
+     * "BM6 Voltage"; a future anemometer's wind speed would arrive here too). Units in [sensorUnits].
+     */
+    val sensorValues: Map<String, Float> = emptyMap(),
+    val sensorUnits: Map<String, String> = emptyMap(),
+) : Parcelable {
+    companion object {
+        const val CURRENT_VERSION = 2
+        const val CHARGE_PORT_UNKNOWN = -1
+        const val CHARGE_PORT_NONE = 0
+        const val CHARGE_PORT_AC = 1
+        const val CHARGE_PORT_DC = 2
+    }
+}

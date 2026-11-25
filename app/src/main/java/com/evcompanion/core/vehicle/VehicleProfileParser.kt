@@ -69,6 +69,14 @@ object VehicleProfileParser {
             cabinTemp = names("cabinTemp", d.cabinTemp),
             cabinHumidity = names("cabinHumidity", d.cabinHumidity),
             motorSpeeds = names("motorSpeeds", d.motorSpeeds),
+            packMaxTemp = names("packMaxTemp", d.packMaxTemp),
+            packVoltage = names("packVoltage", d.packVoltage),
+            stateOfHealth = names("stateOfHealth", d.stateOfHealth),
+            remainingEnergy = names("remainingEnergy", d.remainingEnergy),
+            maxChargePower = names("maxChargePower", d.maxChargePower),
+            acChargePort = names("acChargePort", d.acChargePort),
+            dcChargePort = names("dcChargePort", d.dcChargePort),
+            cabinHeaterPower = names("cabinHeaterPower", d.cabinHeaterPower),
         )
     }
 

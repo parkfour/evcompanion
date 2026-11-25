@@ -1,7 +1,10 @@
 package com.evcompanion.core.feedback
 
+import android.Manifest
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
@@ -38,13 +41,36 @@ object FeedbackBundleBuilder {
         context: Context,
         container: AppContainer,
         request: FeedbackRequest
-    ): FeedbackBundle = createBundle(context.cacheDir, container, request, appVersion(context))
+    ): FeedbackBundle = createBundle(
+        context.cacheDir, container, request, appVersion(context),
+        environment = bluetoothEnvironment(context),
+        logFiles = DebugFileLogger.listLogFiles(context).take(LOG_FILES_TO_SEND),
+    )
+
+    private const val LOG_FILES_TO_SEND = 3
+
+    /** Permission and adapter state - the usual reason a sensor or adapter "isn't found". */
+    private fun bluetoothEnvironment(context: Context): String = buildString {
+        val permissions = listOf(
+            Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        permissions.forEach { p ->
+            val granted = context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+            appendLine("Permission ${p.substringAfterLast('.')}: ${if (granted) "granted" else "NOT granted"}")
+        }
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        appendLine("Bluetooth: ${when { adapter == null -> "no adapter"; adapter.isEnabled -> "on"; else -> "OFF" }}")
+        appendLine("Debug logging: ${if (DebugFileLogger.enabled.value) "on" else "off"}, GPS logging: ${if (DebugFileLogger.gpsEnabled.value) "on" else "off"}")
+    }
 
     suspend fun createBundle(
         baseCacheDir: File,
         container: AppContainer,
         request: FeedbackRequest,
         appVersion: String = "unknown",
+        environment: String = "",
+        logFiles: List<File> = listOfNotNull(DebugFileLogger.currentLogFile()),
     ): FeedbackBundle = withContext(Dispatchers.IO) {
         val feedbackDir = File(baseCacheDir, "feedback").apply { mkdirs() }
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -66,6 +92,16 @@ object FeedbackBundleBuilder {
             appendLine("Active Preset: ${activePreset?.displayName ?: activePresetId ?: "None"}")
             appendLine("Active Theme: ${activeTheme.name}")
             appendLine("OBD Connection: $obdState")
+            append(environment)
+            appendLine()
+            appendLine("=== Sensors ===")
+            val claims = container.sensorHub.claims.value
+            if (claims.isEmpty()) appendLine("None claimed")
+            claims.forEach { c ->
+                val s = container.sensorHub.status.value[c.address]
+                appendLine("${c.label} (${c.driverId}) ${com.evcompanion.core.sensors.SensorHub.shortAddress(c.address)}: " +
+                    "${s?.state ?: "not running"}, ${s?.packets ?: 0} packets, ${s?.unparsed ?: 0} unparsed")
+            }
             appendLine()
             appendLine("=== User Feedback Comments ===")
             appendLine(request.userComments.ifBlank { "No additional comments provided." })
@@ -90,22 +126,20 @@ object FeedbackBundleBuilder {
             }
         } else null
 
-        // 4. OBD-II traffic capture log (with explicit user consent)
-        val logBytes = if (request.includeObdLogs) {
-            val currentLog = DebugFileLogger.currentLogFile()
-            if (currentLog != null && currentLog.exists()) {
-                currentLog.readBytes()
-            } else {
-                "No active OBD-II traffic recorded in current session. Enable debugging in settings to record full packet traces.".toByteArray(Charsets.UTF_8)
+        // 4. Capture logs from the last few runs (with explicit user consent) - the drive with the
+        // problem is often not the current run, since the app may have been restarted since.
+        val logs = if (request.includeObdLogs) {
+            logFiles.filter { it.exists() }.map { "logs/${it.name}" to it.readBytes() }.ifEmpty {
+                listOf("logs/none.txt" to "No capture log recorded. Turn on \"Enable debugging features\" in settings.".toByteArray(Charsets.UTF_8))
             }
-        } else null
+        } else emptyList()
 
         val includedNames = buildZipArchive(
             outputZipFile = zipFile,
             metadataText = metadata,
             jsonText = jsonText,
             pidsCsvText = pidsCsvText,
-            logBytes = logBytes
+            logs = logs,
         )
 
         FeedbackBundle(
@@ -123,7 +157,7 @@ object FeedbackBundleBuilder {
         metadataText: String,
         jsonText: String?,
         pidsCsvText: String?,
-        logBytes: ByteArray?
+        logs: List<Pair<String, ByteArray>> = emptyList(),
     ): List<String> {
         val filesToZip = mutableListOf<Pair<String, ByteArray>>()
         val includedNames = mutableListOf<String>()
@@ -141,9 +175,9 @@ object FeedbackBundleBuilder {
             includedNames.add("active_pids.csv")
         }
 
-        if (logBytes != null) {
-            filesToZip.add("obd_traffic.log" to logBytes)
-            includedNames.add("obd_traffic.log")
+        logs.forEach { (name, bytes) ->
+            filesToZip.add(name to bytes)
+            includedNames.add(name)
         }
 
         ZipOutputStream(FileOutputStream(outputZipFile)).use { zos ->

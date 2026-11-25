@@ -5,7 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.evcompanion.App
 import com.evcompanion.core.bluetooth.BondedDevice
-import com.evcompanion.core.bm6.Bm6Monitor
+import com.evcompanion.core.sensors.ClaimedSensor
+import com.evcompanion.core.sensors.SensorHub
 import com.evcompanion.core.feedback.FeedbackBundle
 import com.evcompanion.core.feedback.FeedbackBundleBuilder
 import com.evcompanion.core.feedback.FeedbackRequest
@@ -61,15 +62,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isScanning.value = false
     }
 
-    val bm6Address: StateFlow<String?> = container.bm6DeviceRepository.address
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-    val bm6State: StateFlow<Bm6Monitor.State> = container.bm6Monitor.state
+    val claimedSensors: StateFlow<List<ClaimedSensor>> = container.sensorHub.claims
+    val sensorStatus: StateFlow<Map<String, SensorHub.Status>> = container.sensorHub.status
 
-    /** Remembers (or with null, forgets) the BM6 and starts/stops its link right away for feedback. */
-    fun selectBm6(address: String?) = viewModelScope.launch {
-        container.bm6DeviceRepository.save(address)
-        if (address == null) container.bm6Monitor.stop() else container.bm6Monitor.start(address)
-    }
+    /** Claims the device as a [driverId] sensor and starts it right away, for immediate feedback. */
+    fun claimSensor(address: String, driverId: String) = viewModelScope.launch { container.sensorHub.claim(address, driverId) }
+
+    fun forgetSensor(address: String) = viewModelScope.launch { container.sensorHub.forget(address) }
 
     fun selectPreset(preset: Preset) = viewModelScope.launch {
         container.presetRepository.setActivePreset(preset.id)

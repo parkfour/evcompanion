@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import com.evcompanion.core.location.VehicleLocationProvider
+import com.evcompanion.core.sensors.SensorHub
 import java.io.File
 
 /**
@@ -17,19 +18,20 @@ import java.io.File
 open class ObdTransportFactory(
     private val context: Context?,
     private val locationProvider: VehicleLocationProvider? = null,
+    /** Where a replay sends its recorded sensor packets; a provider since the hub is built after this. */
+    private val replaySensorSink: (() -> SensorHub)? = null,
 ) {
 
     @SuppressLint("MissingPermission") // BLUETOOTH_CONNECT is checked before any connect() call
     open fun create(deviceAddress: String): ObdTransport {
         if (deviceAddress.startsWith(ReplayObdTransport.ADDRESS_PREFIX)) {
-            val transport = ReplayObdTransport.fromFile(File(deviceAddress.removePrefix(ReplayObdTransport.ADDRESS_PREFIX)))
-            locationProvider?.let { provider ->
-                transport.onLocationUpdated = { loc ->
-                    provider.setSimulatedLocation(loc)
-                }
-                transport.onDisconnected = {
-                    provider.clearSimulatedLocation()
-                }
+            val (path, speed) = ReplayObdTransport.parseAddress(deviceAddress)
+            val transport = ReplayObdTransport.fromFile(File(path), speed)
+            transport.onLocationUpdated = { loc -> locationProvider?.setSimulatedLocation(loc) }
+            transport.onSensorPacket = { driverId, label, packet -> replaySensorSink?.invoke()?.replayPacket(driverId, label, packet) }
+            transport.onDisconnected = {
+                locationProvider?.clearSimulatedLocation()
+                replaySensorSink?.invoke()?.clearReplay()
             }
             return transport
         }

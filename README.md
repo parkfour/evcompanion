@@ -72,9 +72,13 @@ Phone app:
 1. Plug an ELM327-compatible Bluetooth adapter into the car's OBD-II port.
 2. In the phone app's **Connect** tab, pick the adapter: classic Bluetooth adapters
    must be paired in Android's Bluetooth settings first; BLE adapters are found with
-   **Scan for BLE devices**. The app reconnects to the last working adapter on launch.
-   Optionally, a BM6 / ANCEL BM200 12V battery monitor found by the same scan can be picked
-   under **12V battery monitor**; its readings then show beside the car's on the 12V tile.
+   **Scan for BLE devices**. The app reconnects to the last working adapter on launch, and
+   again when the car comes back on (Android Auto starts or the phone links to the car's
+   Bluetooth) if it had given up on the adapter at the end of the last drive.
+   Optionally, Bluetooth sensors found by the same scan can be picked under **Sensors**:
+   BM6 / ANCEL BM200 and BM2 12V battery monitors, RuuviTags and BTHome devices (Shelly BLU,
+   Xiaomi thermometers on custom firmware...). Their values are named `<label> <quantity>`
+   (e.g. `BM6 Voltage`, `Ruuvi Pressure`), usable in tiles and in calculated PIDs.
 3. In the **Preset** tab, choose the vehicle preset and Android Auto theme. The compatibility card
    under the picker lists dashboard tiles the preset can't fill and extra sensors it offers;
    **Use tailored vehicle layout** (when shown) swaps in that car's bundled dashboard.

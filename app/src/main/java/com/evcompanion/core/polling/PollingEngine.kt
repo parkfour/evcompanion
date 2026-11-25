@@ -58,23 +58,38 @@ class PollingEngine(
     private val _connectionState = MutableStateFlow<ObdConnectionState>(ObdConnectionState.Disconnected)
     val connectionState: StateFlow<ObdConnectionState> = _connectionState.asStateFlow()
 
-    // OBD-decoded values and values pushed in from other sources (the BM6 battery monitor) are
-    // kept apart so each can be cleared/replaced without wiping the other, then published merged.
+    // OBD-decoded values and values pushed in from other sources (Bluetooth sensors - see
+    // SensorHub) are kept apart, per source, so each can be cleared/replaced without wiping the
+    // others, then published merged.
     private val _obdValues = MutableStateFlow<Map<String, DecodedValue>>(emptyMap())
-    private var externalValues: Map<String, DecodedValue> = emptyMap()
+    private var externalValues: Map<String, Map<String, DecodedValue>> = emptyMap()
     private val publishLock = Any()
     private val _values = MutableStateFlow<Map<String, DecodedValue>>(emptyMap())
     val values: StateFlow<Map<String, DecodedValue>> = _values.asStateFlow()
 
-    private fun setObdValues(obd: Map<String, DecodedValue>) = synchronized(publishLock) {
-        _obdValues.value = obd
-        _values.value = obd + externalValues
+    private fun publishLocked() {
+        _values.value = externalValues.values.fold(_obdValues.value) { acc, source -> acc + source }
     }
 
-    /** Replaces every value from a non-OBD source (e.g. the BM6 monitor); empty map removes them. */
-    fun setExternalValues(external: Map<String, DecodedValue>) = synchronized(publishLock) {
-        externalValues = external
-        _values.value = _obdValues.value + external
+    private fun setObdValues(obd: Map<String, DecodedValue>) = synchronized(publishLock) {
+        _obdValues.value = obd
+        publishLocked()
+    }
+
+    /** Replaces every value from one non-OBD [source] (e.g. one sensor); an empty map removes them. */
+    fun setExternalValues(source: String, values: Map<String, DecodedValue>) = synchronized(publishLock) {
+        externalValues = if (values.isEmpty()) externalValues - source else externalValues + (source to values)
+        publishLocked()
+    }
+
+    /** Every current Bluetooth-sensor value by name - e.g. for the telemetry IPC packet. */
+    fun sensorValues(): Map<String, DecodedValue> = synchronized(publishLock) {
+        externalValues.values.fold(emptyMap()) { acc, source -> acc + source }
+    }
+
+    /** Sensor readings by name, so calculated rows can use them (e.g. a headwind from an anemometer). */
+    private fun externalRaw(): Map<String, Double> = synchronized(publishLock) {
+        externalValues.values.flatMap { it.values }.associate { it.pidName to it.value }
     }
 
     private val _activePresetState = MutableStateFlow<Preset?>(null)
@@ -259,6 +274,17 @@ class PollingEngine(
         } finally {
             connectionLock.unlock()
         }
+    }
+
+    /**
+     * Starts over on the last adapter if [connect] gave up on it (adapter asleep at the end of a
+     * drive) - called when something suggests the car is back on. No-op otherwise.
+     */
+    fun retryIfGaveUp() {
+        val address = lastDeviceAddress ?: return
+        if (_connectionState.value !is ObdConnectionState.Error || connectJob?.isActive == true) return
+        DebugFileLogger.i(TAG, "Car looks back on - retrying $address")
+        connectAsync(address)
     }
 
     suspend fun disconnect() {
@@ -500,8 +526,12 @@ class PollingEngine(
 
             if (anySuccess) {
                 consecutiveFailedCycles = 0
+                val sensorRaw = externalRaw()
                 val (rawSnapshot, calculated) = lock.withLock {
-                    val calc = PresetEvaluator.evaluateCalculated(preset.calculatedRows, lastKnownRaw)
+                    // OBD readings win a name clash. The sensor inputs themselves are removed again
+                    // so the vehicle-role lookups below (speed, power...) never pick up a sensor.
+                    val calc = PresetEvaluator.evaluateCalculated(preset.calculatedRows, sensorRaw + lastKnownRaw) -
+                        (sensorRaw.keys - lastKnownRaw.keys)
                     lastKnownRaw.toMap() to calc
                 }
 

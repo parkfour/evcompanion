@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.OutlinedButton
@@ -30,6 +33,9 @@ import androidx.core.content.FileProvider
 import com.evcompanion.core.bluetooth.BondedDevice
 import com.evcompanion.core.debug.DebugFileLogger
 import com.evcompanion.core.obd.ObdConnectionState
+import com.evcompanion.core.sensors.SensorDrivers
+import com.evcompanion.core.sensors.SensorHub
+import com.evcompanion.core.sensors.SensorState
 import com.evcompanion.phone.viewmodel.MainViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,9 +49,11 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
     val isScanning by viewModel.isScanning.collectAsState()
     val debugEnabled by viewModel.debugFeaturesEnabled.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
-    val bm6Address by viewModel.bm6Address.collectAsState()
-    val bm6State by viewModel.bm6State.collectAsState()
-    val (bm6Devices, obdBleDevices) = scannedDevices.partition { it.name.contains("BM6", ignoreCase = true) }
+    val claimedSensors by viewModel.claimedSensors.collectAsState()
+    val sensorStatus by viewModel.sensorStatus.collectAsState()
+    val (sensorDevices, obdBleDevices) = scannedDevices.partition { d -> d.advert?.let(SensorDrivers::recognize) != null }
+    var showOtherSensorDevices by remember { mutableStateOf(false) }
+    var replaySpeed by remember { mutableStateOf(1.0) }
     val isConnecting = connectionState is ObdConnectionState.Connecting || connectionState is ObdConnectionState.Initializing
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -137,30 +145,50 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
 
             item {
                 Text(
-                    "12V battery monitor (optional)",
+                    "Sensors (optional)",
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
             item {
-                Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        bm6Address?.let { "BM6 $it - ${bm6State.name.lowercase()}" }
-                            ?: "A BM6 / ANCEL BM200 monitor shows its readings next to the car's on the 12V tile. " +
-                            "Close its own app first (it allows one connection), then scan above and pick it here.",
-                    )
-                    if (bm6Address != null) {
-                        OutlinedButton(onClick = { viewModel.selectBm6(null) }) { Text("Forget monitor") }
-                    }
-                }
+                Text(
+                    "Bluetooth sensors (BM6 / BM2 battery monitors, RuuviTag, BTHome devices) show up beside " +
+                        "the car's own values. Close a sensor's own app first (most allow one connection), then " +
+                        "scan above and pick it here.",
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
-            items(bm6Devices) { device: BondedDevice ->
+            items(claimedSensors) { claim ->
+                val status = sensorStatus[claim.address]
+                ListItem(
+                    headlineContent = { Text("${claim.label} - ${SensorDrivers.byId(claim.driverId)?.displayName ?: claim.driverId}") },
+                    supportingContent = { Text("${claim.address} - ${sensorStatusText(status)}") },
+                    trailingContent = { OutlinedButton(onClick = { viewModel.forgetSensor(claim.address) }) { Text("Forget") } },
+                )
+            }
+            val claimedAddresses = claimedSensors.map { it.address }.toSet()
+            items(sensorDevices.filter { it.address !in claimedAddresses }) { device: BondedDevice ->
+                val driver = device.advert?.let(SensorDrivers::recognize) ?: return@items
                 ListItem(
                     headlineContent = { Text(device.name) },
-                    supportingContent = { Text(device.address) },
-                    trailingContent = {
-                        Button(onClick = { viewModel.selectBm6(device.address) }, enabled = device.address != bm6Address) {
-                            Text(if (device.address == bm6Address) "In use" else "Use")
+                    supportingContent = { Text("${driver.displayName} - ${device.address}") },
+                    trailingContent = { Button(onClick = { viewModel.claimSensor(device.address, driver.id) }) { Text("Use") } },
+                )
+            }
+            if (obdBleDevices.isNotEmpty()) item {
+                // Untested drivers (BM2) may not recognise a device by name - let a tester try it anyway.
+                OutlinedButton(onClick = { showOtherSensorDevices = !showOtherSensorDevices }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Text(if (showOtherSensorDevices) "Hide other devices" else "Sensor not listed? Try another device...")
+                }
+            }
+            if (showOtherSensorDevices) items(obdBleDevices.filter { it.address !in claimedAddresses }) { device: BondedDevice ->
+                ListItem(
+                    headlineContent = { Text(device.name) },
+                    supportingContent = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            SensorDrivers.all.filter { it.gatt != null }.forEach { driver ->
+                                TextButton(onClick = { viewModel.claimSensor(device.address, driver.id) }) { Text("As ${driver.label}") }
+                            }
                         }
                     },
                 )
@@ -181,6 +209,17 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
                     )
                 }
                 item {
+                    Row(modifier = Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1.0, 4.0, 10.0).forEach { speed ->
+                            FilterChip(
+                                selected = replaySpeed == speed,
+                                onClick = { replaySpeed = speed },
+                                label = { Text("${speed.toInt()}x") },
+                            )
+                        }
+                    }
+                }
+                item {
                     OutlinedButton(
                         onClick = { pickLogFile.launch(arrayOf("text/plain")) },
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -193,7 +232,7 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
                     ListItem(
                         headlineContent = { Text(file.name) },
                         trailingContent = {
-                            Button(onClick = { viewModel.connect("${com.evcompanion.core.obd.ReplayObdTransport.ADDRESS_PREFIX}${file.absolutePath}") }) {
+                            Button(onClick = { viewModel.connect(com.evcompanion.core.obd.ReplayObdTransport.address(file.absolutePath, replaySpeed)) }) {
                                 Text(if (isConnecting) "Connecting..." else "Replay")
                             }
                         },
@@ -242,4 +281,18 @@ private fun ConnectionStatusRow(state: ObdConnectionState, onDisconnect: () -> U
             }
         }
     }
+}
+
+/** "receiving - 2s ago, 140 packets" / "connected - 12 packets, none understood" - what a tester can read back to us. */
+private fun sensorStatusText(status: SensorHub.Status?): String {
+    if (status == null) return "not running (starts with the OBD connection)"
+    val age = status.lastPacketMillis?.let { " - last packet ${(System.currentTimeMillis() - it) / 1000}s ago" } ?: ""
+    val counts = when {
+        status.packets == 0 -> ""
+        status.unparsed == status.packets -> ", ${status.packets} packets, none understood"
+        status.unparsed > 0 -> ", ${status.packets} packets (${status.unparsed} not understood)"
+        else -> ", ${status.packets} packets"
+    }
+    val state = if (status.state == SensorState.OFF) "off" else status.state.name.lowercase()
+    return "$state$age$counts"
 }
