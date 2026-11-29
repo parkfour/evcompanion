@@ -1,0 +1,189 @@
+package com.evcompanion.core.route
+
+import android.content.Context
+import com.evcompanion.core.obd.FakeObdTransport
+import com.evcompanion.core.obd.ObdTransport
+import com.evcompanion.core.obd.ObdTransportFactory
+import com.evcompanion.core.polling.PollingEngine
+import com.parkfour.evrouteplanner.ipc.RouteTripPacket
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RoutePlannerRepositoryTest {
+
+    private class TestTransportFactory(private val transport: ObdTransport) : ObdTransportFactory(null) {
+        override fun create(deviceAddress: String): ObdTransport = transport
+    }
+
+    private fun createRepository(testScope: TestScope, fakeContext: Context): Pair<RoutePlannerRepository, PollingEngine> {
+        val fakeTransport = FakeObdTransport()
+        val engine = PollingEngine(TestTransportFactory(fakeTransport), testScope)
+        val repo = RoutePlannerRepository(fakeContext, engine, testScope, autoStart = false)
+        return repo to engine
+    }
+
+    @Test
+    fun `initial state has null packet and unbound status`() = runTest {
+        val dummyContext = object : android.content.ContextWrapper(null) {}
+        val (repo, _) = createRepository(this, dummyContext)
+
+        assertNull(repo.tripPacket.value)
+        assertFalse(repo.isBound.value)
+    }
+
+    @Test
+    fun `onPacketReceived publishes external values into polling engine for active trip`() = runTest {
+        val dummyContext = object : android.content.ContextWrapper(null) {}
+        val (repo, engine) = createRepository(this, dummyContext)
+
+        val packet = RouteTripPacket(
+            timestampMs = 1000L,
+            hasActiveTrip = true,
+            destinationName = "Supercharger Chicago",
+            distanceToDestinationMeters = 85200.0,
+            durationToDestinationSeconds = 3600L,
+            etaDestinationEpochMs = 1000L + 3600_000L,
+            projectedArrivalSocPercent = 18.5f,
+            plannedArrivalSocPercent = 20.0f,
+            expectedEfficiencyWhPerKm = 162.0f,
+            actualEfficiencyWhPerKm = 158.0f,
+            nextStopName = "Electrify America - South Bend",
+            distanceToNextStopMeters = 32000.0,
+            durationToNextStopSeconds = 1200L,
+            etaNextStopEpochMs = 1000L + 1200_000L,
+            nextStopTargetSocPercent = 80.0f,
+            nextStopChargeDurationSeconds = 1500L,
+            nextStopStallsAvailable = 6,
+            nextStopStallsTotal = 8,
+            tripStatsTitle = "Since Home",
+            tripStatsDistanceKm = 145.2,
+            tripStatsNetKwh = 24.3,
+            tripStatsEfficiencyWhPerKm = 167.3,
+            hasRerouteProposal = true,
+            rerouteAlertTitle = "Faster Route Available (-12 min)",
+            rerouteProposedStopName = "Supercharger Rolling Prairie",
+            rerouteProjectedArrivalSocPercent = 22.0f,
+            conditionsAhead = "Headwind 15 km/h · Wet road",
+        )
+
+        repo.onPacketReceived(packet)
+
+        // Verify repository state
+        assertEquals(packet, repo.tripPacket.value)
+        assertEquals("Supercharger Chicago", repo.tripPacket.value?.destinationName)
+        assertEquals(6, repo.tripPacket.value?.nextStopStallsAvailable)
+        assertEquals(8, repo.tripPacket.value?.nextStopStallsTotal)
+        assertTrue(repo.tripPacket.value?.hasRerouteProposal == true)
+        assertEquals("Faster Route Available (-12 min)", repo.tripPacket.value?.rerouteAlertTitle)
+        assertEquals("Supercharger Rolling Prairie", repo.tripPacket.value?.rerouteProposedStopName)
+
+        // Verify values injected into polling engine
+        val latest = engine.values.value
+        assertEquals(162.0, latest["Expected Efficiency"]?.value ?: 0.0, 0.001)
+        assertEquals("Wh/km", latest["Expected Efficiency"]?.unit)
+
+        assertEquals(158.0, latest["Actual Efficiency"]?.value ?: 0.0, 0.001)
+        assertEquals("Wh/km", latest["Actual Efficiency"]?.unit)
+
+        assertEquals(18.5, latest["Projected Arrival SoC"]?.value ?: 0.0, 0.001)
+        assertEquals("%", latest["Projected Arrival SoC"]?.unit)
+
+        assertEquals(20.0, latest["Planned Arrival SoC"]?.value ?: 0.0, 0.001)
+        assertEquals("%", latest["Planned Arrival SoC"]?.unit)
+
+        assertEquals(85.2, latest["Distance to Destination"]?.value ?: 0.0, 0.001)
+        assertEquals("km", latest["Distance to Destination"]?.unit)
+
+        assertEquals(145.2, latest["Since Home Distance"]?.value ?: 0.0, 0.001)
+        assertEquals("km", latest["Since Home Distance"]?.unit)
+
+        assertEquals(24.3, latest["Since Home Net Energy"]?.value ?: 0.0, 0.001)
+        assertEquals("kWh", latest["Since Home Net Energy"]?.unit)
+
+        assertEquals(167.3, latest["Since Home Efficiency"]?.value ?: 0.0, 0.001)
+        assertEquals("Wh/km", latest["Since Home Efficiency"]?.unit)
+    }
+
+    @Test
+    fun `onPacketReceived without active trip only publishes trip stats`() = runTest {
+        val dummyContext = object : android.content.ContextWrapper(null) {}
+        val (repo, engine) = createRepository(this, dummyContext)
+
+        val packet = RouteTripPacket(
+            timestampMs = 2000L,
+            hasActiveTrip = false,
+            tripStatsDistanceKm = 42.0,
+            tripStatsNetKwh = 7.1,
+            tripStatsEfficiencyWhPerKm = 169.0,
+        )
+
+        repo.onPacketReceived(packet)
+
+        val latest = engine.values.value
+        // Active trip keys should not be present
+        assertNull(latest["Expected Efficiency"])
+        assertNull(latest["Projected Arrival SoC"])
+        assertNull(latest["Distance to Destination"])
+
+        // Trip stats should still be present
+        assertEquals(42.0, latest["Since Home Distance"]?.value ?: 0.0, 0.001)
+        assertEquals(7.1, latest["Since Home Net Energy"]?.value ?: 0.0, 0.001)
+        assertEquals(169.0, latest["Since Home Efficiency"]?.value ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `disconnect clears external values from polling engine`() = runTest {
+        val dummyContext = object : android.content.ContextWrapper(null) {}
+        val (repo, engine) = createRepository(this, dummyContext)
+
+        val packet = RouteTripPacket(
+            timestampMs = 3000L,
+            hasActiveTrip = true,
+            expectedEfficiencyWhPerKm = 155.0f,
+            distanceToDestinationMeters = 50000.0,
+            projectedArrivalSocPercent = 45.0f,
+            tripStatsDistanceKm = 10.0,
+            tripStatsNetKwh = 1.5,
+            tripStatsEfficiencyWhPerKm = 150.0,
+        )
+
+        repo.onPacketReceived(packet)
+        assertNotNull(engine.values.value["Expected Efficiency"])
+
+        repo.disconnect()
+
+        assertNull(engine.values.value["Expected Efficiency"])
+        assertNull(engine.values.value["Since Home Distance"])
+        assertFalse(repo.isBound.value)
+    }
+
+    @Test
+    fun `stale trip is dropped when no fresh snapshot arrives`() = runTest {
+        val (repo, engine) = createRepository(this, object : android.content.ContextWrapper(null) {})
+        repo.onPacketReceived(RouteTripPacket(timestampMs = 1_000L, hasActiveTrip = true, distanceToDestinationMeters = 5000.0))
+
+        repo.checkStale(1_000L + RoutePlannerRepository.STALE_THRESHOLD_MS)
+        assertNotNull(repo.tripPacket.value)
+
+        repo.checkStale(1_001L + RoutePlannerRepository.STALE_THRESHOLD_MS)
+        assertNull(repo.tripPacket.value)
+        assertNull(engine.values.value["Distance to Destination"])
+    }
+
+    @Test
+    fun `route planner values are not echoed back as sensor values`() = runTest {
+        val (repo, engine) = createRepository(this, object : android.content.ContextWrapper(null) {})
+        repo.onPacketReceived(RouteTripPacket(timestampMs = 1_000L, tripStatsDistanceKm = 10.0))
+
+        assertNotNull(engine.values.value["Since Home Distance"])
+        assertTrue(engine.sensorValues().isEmpty())
+    }
+}

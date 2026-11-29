@@ -300,6 +300,18 @@
             "type": "dial"
           },
           "detail": "motor_rpm_detail"
+        },
+        {
+          "id": "route_planner",
+          "when": "route_planner",
+          "replaces": "pack_v_i_p",
+          "label": "ROUTE / TRIP",
+          "values": [
+            { "pidNames": ["Distance to Destination", "Since Home Distance"], "sublabel": "DISTANCE" },
+            { "pidNames": ["Projected Arrival SoC", "Since Home Efficiency"], "sublabel": "ARRIVAL / EFF" },
+            { "pidNames": ["Expected Efficiency", "Since Home Net Energy"], "sublabel": "PLAN / NET" }
+          ],
+          "hero": { "type": "value" }
         }
       ]
     },
@@ -521,6 +533,33 @@
           "hero": {
             "type": "dial"
           }
+        },
+        {
+          "id": "pack_v_i_p_battery",
+          "when": "route_planner",
+          "replaces": "power_limits",
+          "label": "PACK V / I / P",
+          "values": [
+            {
+              "pidNames": [
+                "Battery Power"
+              ],
+              "sublabel": "Power"
+            },
+            {
+              "pidNames": [
+                "Battery DC Voltage"
+              ],
+              "sublabel": "Voltage"
+            },
+            {
+              "pidNames": [
+                "Battery Current"
+              ],
+              "sublabel": "Current"
+            }
+          ],
+          "detail": "pack_power_detail"
         }
       ]
     },

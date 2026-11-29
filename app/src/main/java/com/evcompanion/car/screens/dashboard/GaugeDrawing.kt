@@ -31,6 +31,7 @@ object GaugeDrawing {
         label: String,
         ringColor: (Double) -> Int = ::defaultGaugeColor,
         theme: DashboardTheme = DefaultDashboardTheme,
+        markerFraction: Double? = null,
     ) {
         val strokeWidth = radius * theme.gaugeStrokeRatio
         val rect = RectF(centerX - radius, centerY - radius, centerX + radius, centerY + radius)
@@ -102,6 +103,23 @@ object GaugeDrawing {
                     canvas.drawCircle(tipX, tipY, pipR, pipPaint)
                 }
             }
+        }
+
+        // A bold radial line across the ring (e.g. projected arrival SoC), in the theme's primary
+        // text color so it contrasts with both the track and the fill.
+        if (markerFraction != null) {
+            val angleRad = Math.toRadians(startAngle.toDouble() + markerFraction.coerceIn(0.0, 1.0) * maxSweep)
+            val cosA = Math.cos(angleRad).toFloat()
+            val sinA = Math.sin(angleRad).toFloat()
+            val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                this.strokeWidth = (strokeWidth * 0.35f).coerceAtLeast(3f)
+                strokeCap = Paint.Cap.ROUND
+                color = theme.textPrimaryColor
+            }
+            val inner = radius - strokeWidth * 0.85f
+            val outer = radius + strokeWidth * 0.85f
+            canvas.drawLine(centerX + inner * cosA, centerY + inner * sinA, centerX + outer * cosA, centerY + outer * sinA, markerPaint)
         }
 
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

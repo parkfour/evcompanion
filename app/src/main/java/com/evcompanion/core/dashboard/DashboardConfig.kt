@@ -49,6 +49,10 @@ data class DashboardPageDef(
  * GRAPH switches to a time-series line graph. [detail] names a [DetailViewDef] to push when the
  * *already-promoted* hero tile itself is tapped - several tiles can share the same [detail] id,
  * so tapping any of them converges on one combined screen.
+ *
+ * [showWhen] makes the tile conditional (see [TileConditions]): shown only while that condition
+ * holds, and then - if [replaces] names another tile on the same page - in that tile's place.
+ * See [resolveTiles].
  */
 data class TileDef(
     val id: String,
@@ -61,7 +65,33 @@ data class TileDef(
     val extraNeedles: List<String> = emptyList(),
     val hero: HeroDef = HeroDef(),
     val detail: String? = null,
+    val showWhen: String? = null,
+    val replaces: String? = null,
 )
+
+/** The conditions a tile's `"when"` can name. */
+object TileConditions {
+    /** EV Route Planner is bound and streaming fresh trip packets. */
+    const val ROUTE_PLANNER = "route_planner"
+    val ALL = setOf(ROUTE_PLANNER)
+}
+
+/**
+ * The tiles a page actually shows given the conditions currently [active]: a conditional tile
+ * whose condition holds takes the place of the tile it [TileDef.replaces] (or keeps its own spot
+ * if that tile isn't on the page); one whose condition doesn't hold is left out.
+ */
+fun resolveTiles(tiles: List<TileDef>, active: Set<String>): List<TileDef> {
+    val shown = tiles.filter { it.showWhen != null && it.showWhen in active }
+    val swapIn = shown.filter { s -> tiles.any { it.id == s.replaces && it.showWhen == null } }.associateBy { it.replaces }
+    return tiles.mapNotNull { t ->
+        when {
+            t.showWhen == null -> swapIn[t.id] ?: t
+            t in shown && swapIn[t.replaces] !== t -> t
+            else -> null
+        }
+    }
+}
 
 enum class HeroType { VALUE, DIAL, GRAPH }
 

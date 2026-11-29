@@ -44,8 +44,17 @@ works with presets that number their rows and ones that don't.
 | `backgroundColorRules` | Object | Card background color, e.g. red when a fault flag is set (see Color rules). |
 | `hero` | Object | What the tile shows when promoted to the big slot (see Hero). |
 | `detail` | String | Id of a `detailViews` entry, opened by tapping the tile once it is already the hero. |
+| `when` | String | Makes the tile conditional. `"route_planner"`: shown only while EV Route Planner is linked and streaming. |
+| `replaces` | String | With `when`: id of a tile on the same page this one stands in for while the condition holds (the other tile comes back when it doesn't). If that tile isn't on the page, this one just appears in its own spot. |
 | `showUnits` | Boolean | Show units next to numbers (default `true`). |
 | `extraNeedles` | Array of names | Extra PIDs to poll while this tile's page is showing, even though the tile doesn't display them. Use it when the app needs a value for logic, e.g. the Diagnostics tile polls speed and gear so clearing codes can check the car is parked. |
+
+Example - while the planner is linked, the route tile takes Pack V/I/P's spot on Drive, and a copy of Pack V/I/P takes Power Limits' spot on Battery Health:
+
+```json
+{ "id": "route_planner", "when": "route_planner", "replaces": "pack_v_i_p", "label": "ROUTE / TRIP", "values": [ ... ] }
+{ "id": "pack_v_i_p_battery", "when": "route_planner", "replaces": "power_limits", "label": "PACK V / I / P", "values": [ ... ] }
+```
 
 ### Values (`values[]`)
 

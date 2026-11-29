@@ -45,6 +45,8 @@ class AppContainer(private val context: Context) {
     )
     val sensorRepository = SensorRepository(context)
     val sensorHub: SensorHub = SensorHub(context, sensorRepository, pollingEngine::setExternalValues, appScope)
+    val routePlannerRepository: com.evcompanion.core.route.RoutePlannerRepository =
+        com.evcompanion.core.route.RoutePlannerRepository(context, pollingEngine, appScope)
 
     init {
         // Loaded here (not lazily from a ViewModel, unlike presetRepository) since the car-side

@@ -211,11 +211,11 @@ class DashboardConfigParserTest {
         val config = assertNotNull(result.config).let { result.config!! }
         assertEquals(5, config.pages.size)
         assertEquals("Drive", config.pages[0].title)
-        assertEquals(5, config.pages[0].tiles.size)
+        assertEquals(6, config.pages[0].tiles.size)
         assertEquals("Cabin & Body", config.pages[1].title)
         assertEquals(5, config.pages[1].tiles.size)
         assertEquals("Battery Health", config.pages[2].title)
-        assertEquals(5, config.pages[2].tiles.size)
+        assertEquals(6, config.pages[2].tiles.size) // incl. the route-planner-only Pack V/I/P stand-in
         assertEquals("Charging", config.pages[3].title)
         assertEquals(5, config.pages[3].tiles.size)
         assertEquals("Diagnostics", config.pages[4].title)

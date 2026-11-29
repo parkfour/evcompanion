@@ -84,7 +84,9 @@ class PollingEngine(
 
     /** Every current Bluetooth-sensor value by name - e.g. for the telemetry IPC packet. */
     fun sensorValues(): Map<String, DecodedValue> = synchronized(publishLock) {
-        externalValues.values.fold(emptyMap()) { acc, source -> acc + source }
+        // Route Planner values came from the planner - echoing them back would pose as sensors.
+        (externalValues - com.evcompanion.core.route.RoutePlannerRepository.SOURCE).values
+            .fold(emptyMap()) { acc, source -> acc + source }
     }
 
     /** Sensor readings by name, so calculated rows can use them (e.g. a headwind from an anemometer). */

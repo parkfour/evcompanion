@@ -97,6 +97,10 @@ object DashboardConfigParser {
             warnings += "Tile '$id' has no usable values - skipped"
             return null
         }
+        val showWhen = obj.optString("when").takeIf { it.isNotBlank() }
+        if (showWhen != null && showWhen !in TileConditions.ALL) {
+            warnings += "Tile '$id' has unknown \"when\": '$showWhen' (known: ${TileConditions.ALL.joinToString()}) - it will never show"
+        }
         return TileDef(
             id = id,
             label = label,
@@ -108,6 +112,8 @@ object DashboardConfigParser {
             extraNeedles = obj.optJSONArray("extraNeedles")?.toStringList() ?: emptyList(),
             hero = obj.optJSONObject("hero")?.let { parseHero(it, warnings) } ?: HeroDef(),
             detail = obj.optString("detail").takeIf { it.isNotBlank() },
+            showWhen = showWhen,
+            replaces = obj.optString("replaces").takeIf { it.isNotBlank() },
         )
     }
 

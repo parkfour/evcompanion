@@ -241,6 +241,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.dashboardLayoutConfig.setMinFastChargePowerKw(kw)
     }
 
+    val arrivalReadoutGapPercent: StateFlow<Int> = container.dashboardLayoutConfig.arrivalReadoutGapPercent
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 20)
+
+    fun setArrivalReadoutGapPercent(percent: Int) = viewModelScope.launch {
+        container.dashboardLayoutConfig.setArrivalReadoutGapPercent(percent)
+    }
+
     fun resetDashboardConfig() = viewModelScope.launch {
         container.dashboardConfigRepository.clearOverride()
     }

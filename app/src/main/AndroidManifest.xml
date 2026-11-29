@@ -27,6 +27,22 @@
     <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
 
+    <!-- Route Planner IPC permissions -->
+    <uses-permission android:name="com.parkfour.evrouteplanner.permission.READ_ROUTE_PLAN" />
+    <uses-permission android:name="com.parkfour.evrouteplanner.debug.permission.READ_ROUTE_PLAN" />
+
+    <!-- Package visibility for EV Route Planner -->
+    <queries>
+        <package android:name="com.parkfour.evrouteplanner" />
+        <package android:name="com.parkfour.evrouteplanner.debug" />
+        <intent>
+            <action android:name="com.parkfour.evrouteplanner.action.BIND_ROUTE_PLAN" />
+        </intent>
+        <intent>
+            <action android:name="com.parkfour.evrouteplanner.debug.action.BIND_ROUTE_PLAN" />
+        </intent>
+    </queries>
+
     <!-- Lets apps signed with this app's key bind EvTelemetryBroadcastService. -->
     <permission
         android:name="${applicationId}.permission.READ_EV_TELEMETRY"

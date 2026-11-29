@@ -42,6 +42,8 @@ import com.evcompanion.core.dashboard.DetailPanelType
 import com.evcompanion.core.dashboard.DetailViewDef
 import com.evcompanion.core.dashboard.HeroType
 import com.evcompanion.core.dashboard.TileDef
+import com.evcompanion.core.dashboard.TileConditions
+import com.evcompanion.core.dashboard.resolveTiles
 import com.evcompanion.core.dashboard.findValue
 import com.evcompanion.core.units.UnitPreferences
 import com.evcompanion.core.units.Units
@@ -54,6 +56,7 @@ import com.evcompanion.core.polling.DecodedValue
 import com.evcompanion.core.settings.MotorDriveType
 import com.evcompanion.core.theme.DashboardTheme
 import com.evcompanion.core.theme.DefaultDashboardTheme
+import kotlin.math.roundToInt
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -142,8 +145,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private var clearDtcArmedUntilMillis = 0L
     private var socFastChargeThresholdPercent = 30
     private var minFastChargePowerKw = 100
+    private var arrivalReadoutGapPercent = 20
     private var nearbyChargers: List<EvCharger> = emptyList()
     private val socChargerHitBoxes = mutableListOf<Pair<Rect, EvCharger>>()
+    private var routeTripPacket: com.parkfour.evrouteplanner.ipc.RouteTripPacket? = null
 
     // Smallest number size each multi-value tile has needed, per slot size - see drawTileContent.
     // ponytail: never grows back within a session; reset on config reload if that ever bites.
@@ -471,6 +476,13 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
 
         lifecycleScope.launch {
+            container.dashboardLayoutConfig.arrivalReadoutGapPercent.collect {
+                arrivalReadoutGapPercent = it
+                redraw()
+            }
+        }
+
+        lifecycleScope.launch {
             container.evChargerRepository.nearbyChargers.collect {
                 nearbyChargers = it
                 redraw()
@@ -516,6 +528,17 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                 recordDetailGraphHistory(values)
                 updateMotorDriveType(values)
                 checkAutoSwitchToCharging(values)
+                redraw()
+            }
+        }
+
+        lifecycleScope.launch {
+            container.routePlannerRepository.tripPacket.collect { packet ->
+                val linkChanged = (packet == null) != (routeTripPacket == null)
+                routeTripPacket = packet
+                // Planner link came or went: route tiles swap in/out, so the polled PIDs change too.
+                if (linkChanged) updateSubscriptionsForPage()
+                invalidateHeroPanelThrottled()
                 redraw()
             }
         }
@@ -646,7 +669,33 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         if (tile == null) return PaneTemplate.Builder(pane.setLoading(true).build()).build()
         val value = tile.values.firstOrNull()?.resolve(latestValues)
         val detail = activeDetail
-        pane.addRow(Row.Builder().setTitle(detail?.label ?: tile.label).addText(formatGaugeValue(value, true, decimals(value))).build())
+        val titleText = when {
+            detail != null -> detail.label
+            tile.id == "route_planner" -> {
+                val packet = routeTripPacket
+                if (packet?.hasActiveTrip == true) packet.destinationName.ifEmpty { tile.label }
+                else packet?.tripStatsTitle?.takeIf { it.isNotBlank() } ?: tile.label
+            }
+            else -> tile.label
+        }
+        val subtext = when {
+            detail != null -> formatGaugeValue(value, true, decimals(value))
+            tile.id == "route_planner" -> {
+                val packet = routeTripPacket
+                if (packet?.hasActiveTrip == true) {
+                    val (d, u) = Units.convert(packet.distanceToDestinationMeters / 1000.0, "km", unitPrefs)
+                    val distStr = "${d.toInt()} $u"
+                    if (!packet.projectedArrivalSocPercent.isNaN()) {
+                        "$distStr · arrive ~${packet.projectedArrivalSocPercent.toInt()}%"
+                    } else distStr
+                } else if (packet != null && !packet.tripStatsDistanceKm.isNaN() && packet.tripStatsDistanceKm > 0) {
+                    val (d, u) = Units.convert(packet.tripStatsDistanceKm, "km", unitPrefs)
+                    "${String.format(Locale.US, "%.1f", d)} $u · ${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh"
+                } else formatGaugeValue(value, true, decimals(value))
+            }
+            else -> formatGaugeValue(value, true, decimals(value))
+        }
+        pane.addRow(Row.Builder().setTitle(titleText).addText(subtext).build())
         // In a detail view the card is just a caption - no buttons keeps it short (row-only height),
         // so the detail panels get the full width below it (see detailRect). Back is in the strip.
         val actions = if (detail != null) emptyList() else heroActions(tile).take(2)
@@ -822,7 +871,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     }
 
     private fun tilesForPage(cfg: DashboardConfig, pageIndex: Int): List<TileDef> =
-        cfg.pages.getOrNull(pageIndex)?.tiles ?: emptyList()
+        resolveTiles(cfg.pages.getOrNull(pageIndex)?.tiles ?: emptyList(), activeTileConditions())
+
+    private fun activeTileConditions(): Set<String> =
+        if (routeTripPacket != null) setOf(TileConditions.ROUTE_PLANNER) else emptySet()
 
     private fun currentOrder(tiles: List<TileDef>): MutableList<Int> =
         orderByPage.getOrPut(page) { tiles.indices.toMutableList() }
@@ -1127,6 +1179,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         GaugeDrawing.drawCard(canvas, inner, cardColor, theme = activeTheme)
         when {
             tile.id == "diagnostics" -> drawDiagnosticsHero(canvas, inner, tile)
+            tile.id == "route_planner" -> drawRoutePlannerHero(canvas, inner, tile)
             isSocHeroTile(tile) -> drawSocChargersHero(canvas, inner, tile)
             tile.id == "motor_rpm" && tile.values.size > 2 -> drawMotorsPedalHero(canvas, inner, tile)
             tile.hero.type == HeroType.GRAPH -> drawGraphHero(canvas, inner, tile)
@@ -1173,6 +1226,20 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             ringColor = { frac -> tile.gaugeColorRules?.resolve(value?.value, latestValues) ?: activeTheme.resolveGaugeColor(frac) },
             theme = activeTheme,
         )
+        if (tile.id == "efficiency") {
+            val packet = routeTripPacket
+            if (packet != null && !packet.expectedEfficiencyWhPerKm.isNaN()) {
+                val (planVal, planUnit) = Units.convert(packet.expectedEfficiencyWhPerKm.toDouble(), "Wh/km", unitPrefs)
+                val planText = "Plan: ${String.format(Locale.US, "%.1f", planVal)} $planUnit"
+                val planPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textSecondaryColor
+                    textAlign = Paint.Align.CENTER
+                    textSize = (inner.height() * 0.055f).coerceIn(12f, 22f)
+                    typeface = activeTheme.labelTypeface
+                }
+                canvas.drawText(planText, inner.exactCenterX(), inner.bottom - planPaint.textSize * 0.8f, planPaint)
+            }
+        }
     }
 
     /**
@@ -1249,6 +1316,21 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             drawLightsIndicator(canvas, rect, tile)
             return
         }
+        if (tile.id == "route_planner") {
+            if (big) {
+                drawRoutePlannerHero(canvas, rect, tile)
+            } else {
+                drawRoutePlannerSecondary(canvas, rect, tile)
+            }
+            return
+        }
+        if (tile.id == "efficiency" && !big) {
+            val packet = routeTripPacket
+            if (packet != null && !packet.expectedEfficiencyWhPerKm.isNaN()) {
+                drawEfficiencyTileWithPlan(canvas, rect, tile, packet)
+                return
+            }
+        }
         if (tile.id == "nearby_chargers" && !big) {
             drawNearestChargerTile(canvas, rect, tile)
             return
@@ -1279,13 +1361,15 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             if (gauge != null) {
                 val fraction = value?.value?.let { v -> ((v - gauge.start) / (gauge.endInclusive - gauge.start)).coerceIn(0.0, 1.0) }
                 val radius = minOf(rect.width(), rect.height()) * (if (big) 0.42f else 0.36f)
-                val valueText = formatGaugeValue(value, tile.showUnits, decimals(value))
+                val arrival = if (isSocHeroTile(tile)) socDialArrival(value?.value, gauge) else null
+                val valueText = arrival?.text ?: formatGaugeValue(value, tile.showUnits, decimals(value))
                 GaugeDrawing.drawBigGauge(
                     canvas, rect.exactCenterX(), rect.exactCenterY(), radius, fraction,
                     valueText = valueText,
                     label = tile.label,
                     ringColor = { frac -> tile.gaugeColorRules?.resolve(value?.value, latestValues) ?: activeTheme.resolveGaugeColor(frac) },
                     theme = activeTheme,
+                    markerFraction = arrival?.fraction,
                 )
                 return
             }
@@ -1472,6 +1556,408 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         kw >= 150 -> Color.rgb(60, 200, 100) // Fast green
         kw >= 100 -> Color.rgb(60, 210, 120) // Green
         else -> Color.rgb(180, 185, 195) // Standard / Level 2 gray
+    }
+
+    private class SocArrival(val fraction: Double, val text: String?)
+
+    /**
+     * Where the Route Planner's projected arrival SoC sits on a SoC dial, and - once current SoC is
+     * within [arrivalReadoutGapPercent] points of it - the "50/35%" readout replacing "50%".
+     */
+    private fun socDialArrival(currentSoc: Double?, gauge: ClosedFloatingPointRange<Double>): SocArrival? {
+        val packet = routeTripPacket ?: return null
+        val arrive = packet.projectedArrivalSocPercent.toDouble()
+        if (!packet.hasActiveTrip || arrive.isNaN()) return null
+        val fraction = ((arrive - gauge.start) / (gauge.endInclusive - gauge.start)).coerceIn(0.0, 1.0)
+        val text = currentSoc?.takeIf { it - arrive <= arrivalReadoutGapPercent }
+            ?.let { "${it.roundToInt()}/${arrive.roundToInt()}%" }
+        return SocArrival(fraction, text)
+    }
+
+    /** Green / amber / red for a projected arrival SoC. */
+    private fun arrivalSocColor(soc: Int): Int = when {
+        soc >= 20 -> Color.rgb(60, 200, 100)
+        soc >= 10 -> Color.rgb(230, 180, 40)
+        else -> Color.rgb(220, 60, 60)
+    }
+
+    private fun formatClockTime(epochMs: Long, units: UnitPreferences): String {
+        val pattern = if (units.distance == com.evcompanion.core.units.DistanceUnit.KILOMETERS) "HH:mm" else "h:mm a"
+        return java.time.format.DateTimeFormatter.ofPattern(pattern, Locale.US)
+            .format(java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()))
+    }
+
+    private fun drawEfficiencyTileWithPlan(
+        canvas: Canvas,
+        rect: Rect,
+        tile: TileDef,
+        packet: com.parkfour.evrouteplanner.ipc.RouteTripPacket,
+    ) {
+        val headingSize = (rect.height() * 0.13f).coerceAtMost(rect.width() * 0.08f)
+        val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = activeTheme.headingColor
+            textAlign = Paint.Align.CENTER
+            textSize = headingSize
+            typeface = activeTheme.labelTypeface
+        }
+        canvas.drawText(tile.label, rect.exactCenterX(), rect.top + headingSize * 1.4f, headingPaint)
+
+        val gridArea = Rect(rect.left, (rect.top + headingSize * 2f).toInt(), rect.right, rect.bottom)
+        val cells = GaugeDrawing.gridCells(gridArea, 4)
+
+        // Cell 0: TRIP AVG
+        val tripAvg = tile.values.getOrNull(0)?.resolve(latestValues)?.inUnits(unitPrefs)
+        val tripAvgText = GaugeDrawing.formatValue(tripAvg?.value, tripAvg?.unit ?: "", decimals(tripAvg))
+
+        // Cell 1: PLAN (from Route Planner)
+        val (planVal, planUnit) = Units.convert(packet.expectedEfficiencyWhPerKm.toDouble(), "Wh/km", unitPrefs)
+        val planText = String.format(Locale.US, "%.1f %s", planVal, planUnit)
+
+        // Cell 2: INSTANT
+        val instant = tile.values.getOrNull(1)?.resolve(latestValues)?.inUnits(unitPrefs)
+        val instantText = GaugeDrawing.formatValue(instant?.value, instant?.unit ?: "", decimals(instant))
+
+        // Cell 3: TRIP DISTANCE
+        val tripDist = tile.values.getOrNull(2)?.resolve(latestValues)?.inUnits(unitPrefs)
+        val tripDistText = GaugeDrawing.formatValue(tripDist?.value, tripDist?.unit ?: "", decimals(tripDist))
+
+        val items = listOf(
+            (tile.values.getOrNull(0)?.sublabel ?: "TRIP AVG") to tripAvgText,
+            "PLAN" to planText,
+            (tile.values.getOrNull(1)?.sublabel ?: "INSTANT") to instantText,
+            (tile.values.getOrNull(2)?.sublabel ?: "TRIP") to tripDistText,
+        )
+
+        val key = "${rect.width()}x${rect.height()}:${tile.id}_plan"
+        val textSize = gridTextSizes.getOrPut(key) {
+            val cellW = (cells.firstOrNull()?.rect?.width() ?: rect.width()).toFloat()
+            val cellH = (cells.firstOrNull()?.rect?.height() ?: rect.height()).toFloat()
+            val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = activeTheme.valueTypeface }
+            items.minOf { (_, text) ->
+                val base = (cellH * 0.38f).coerceAtMost(cellW * 0.28f).coerceIn(12f, 44f)
+                numberPaint.textSize = base
+                GaugeDrawing.shrinkToFit(numberPaint, text, cellW * 0.85f)
+            }
+        }
+
+        items.forEachIndexed { i, (sublabel, text) ->
+            val cell = cells.getOrNull(i) ?: return@forEachIndexed
+            GaugeDrawing.drawReadout(
+                canvas, cell.cx, cell.cy, textSize,
+                sublabel, text, maxWidth = cell.rect.width() * 0.9f, theme = activeTheme,
+            )
+        }
+    }
+
+    private fun drawRoutePlannerSecondary(canvas: Canvas, rect: Rect, tile: TileDef) {
+        val w = rect.width().toFloat()
+        val h = rect.height().toFloat()
+        val pad = w * 0.07f
+        val headingSize = (h * 0.13f).coerceAtMost(w * 0.08f)
+        val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = activeTheme.headingColor
+            textAlign = Paint.Align.CENTER
+            textSize = headingSize
+            typeface = activeTheme.labelTypeface
+        }
+        val packet = routeTripPacket
+        val headingTitle = if (packet?.hasActiveTrip == true) {
+            tile.label
+        } else {
+            packet?.tripStatsTitle?.takeIf { it.isNotBlank() } ?: tile.label
+        }
+        canvas.drawText(headingTitle, rect.exactCenterX(), rect.top + headingSize * 1.4f, headingPaint)
+
+        val textW = w - 2 * pad
+        var y = rect.top + headingSize * 2.1f
+
+        if (packet?.hasActiveTrip == true) {
+            // Line 1: Destination
+            val destPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = activeTheme.textPrimaryColor
+                textSize = (h * 0.12f).coerceIn(13f, 24f)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val destText = ellipsize(destPaint, packet.destinationName.ifEmpty { "Destination" }, textW)
+            canvas.drawText(destText, rect.left + pad, y + destPaint.textSize, destPaint)
+            y += destPaint.textSize * 1.3f
+
+            // Line 2: Distance & ETA
+            val (dist, distU) = Units.convert(packet.distanceToDestinationMeters / 1000.0, "km", unitPrefs)
+            val etaStr = if (packet.etaDestinationEpochMs > 0) formatClockTime(packet.etaDestinationEpochMs, unitPrefs)
+                else "${packet.durationToDestinationSeconds / 60}m"
+            val distEtaText = "${dist.roundToInt()} $distU · arrive $etaStr"
+            val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = activeTheme.textSecondaryColor
+                textSize = (h * 0.09f).coerceIn(11f, 18f)
+                typeface = activeTheme.labelTypeface
+            }
+            canvas.drawText(ellipsize(detailPaint, distEtaText, textW), rect.left + pad, y + detailPaint.textSize, detailPaint)
+            y += detailPaint.textSize * 1.25f
+
+            // Line 3: Arrival SoC
+            if (!packet.projectedArrivalSocPercent.isNaN()) {
+                val arriveSoc = packet.projectedArrivalSocPercent.toInt()
+                val diff = if (!packet.plannedArrivalSocPercent.isNaN()) (packet.projectedArrivalSocPercent - packet.plannedArrivalSocPercent).roundToInt() else 0
+                val diffStr = when { diff == 0 -> "on plan"; diff > 0 -> "+$diff% vs plan"; else -> "$diff% vs plan" }
+                val socPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = arrivalSocColor(arriveSoc)
+                    textSize = (h * 0.095f).coerceIn(11f, 19f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                canvas.drawText(ellipsize(socPaint, "Arrive ~$arriveSoc% · $diffStr", textW), rect.left + pad, y + socPaint.textSize, socPaint)
+                y += socPaint.textSize * 1.25f
+            }
+
+            // Line 4: Next stop or stats
+            if (packet.nextStopName.isNotBlank()) {
+                val stopInfo = buildString {
+                    append("Stop: ")
+                    append(packet.nextStopName)
+                    if (packet.nextStopStallsAvailable >= 0) {
+                        append(" (${packet.nextStopStallsAvailable}/${packet.nextStopStallsTotal} free)")
+                    }
+                }
+                val stopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textSecondaryColor
+                    textSize = (h * 0.08f).coerceIn(10f, 16f)
+                    typeface = activeTheme.labelTypeface
+                }
+                canvas.drawText(ellipsize(stopPaint, stopInfo, textW), rect.left + pad, y + stopPaint.textSize, stopPaint)
+            } else if (!packet.tripStatsDistanceKm.isNaN() && packet.tripStatsDistanceKm > 0) {
+                val (shD, shU) = Units.convert(packet.tripStatsDistanceKm, "km", unitPrefs)
+                val statsText = "Since home: ${shD.roundToInt()} $shU · ${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh"
+                val statPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textSecondaryColor
+                    textSize = (h * 0.08f).coerceIn(10f, 16f)
+                    typeface = activeTheme.labelTypeface
+                }
+                canvas.drawText(ellipsize(statPaint, statsText, textW), rect.left + pad, y + statPaint.textSize, statPaint)
+            }
+        } else {
+            // No active trip: show Trip Stats since home
+            if (packet != null && !packet.tripStatsDistanceKm.isNaN() && packet.tripStatsDistanceKm > 0) {
+                val (d, u) = Units.convert(packet.tripStatsDistanceKm, "km", unitPrefs)
+                val (eff, effU) = if (!packet.tripStatsEfficiencyWhPerKm.isNaN()) {
+                    Units.convert(packet.tripStatsEfficiencyWhPerKm, "Wh/km", unitPrefs)
+                } else (0.0 to "")
+
+                val line1Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textPrimaryColor
+                    textSize = (h * 0.12f).coerceIn(13f, 24f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                val line1 = "${String.format(Locale.US, "%.1f", d)} $u" + if (effU.isNotEmpty()) " · ${String.format(Locale.US, "%.1f", eff)} $effU" else ""
+                canvas.drawText(ellipsize(line1Paint, line1, textW), rect.left + pad, y + line1Paint.textSize, line1Paint)
+                y += line1Paint.textSize * 1.3f
+
+                val line2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textSecondaryColor
+                    textSize = (h * 0.09f).coerceIn(11f, 18f)
+                    typeface = activeTheme.labelTypeface
+                }
+                val line2 = "${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh used"
+                canvas.drawText(ellipsize(line2Paint, line2, textW), rect.left + pad, y + line2Paint.textSize, line2Paint)
+                y += line2Paint.textSize * 1.25f
+
+                val line3 = if (packet.tripStatsChargesCount > 0) {
+                    val mins = packet.tripStatsChargingSeconds / 60
+                    "${packet.tripStatsChargesCount} charges · +${packet.tripStatsChargedKwh.roundToInt()} kWh · ${mins}m"
+                } else {
+                    "No charges since home"
+                }
+                canvas.drawText(ellipsize(line2Paint, line3, textW), rect.left + pad, y + line2Paint.textSize, line2Paint)
+            } else {
+                val idlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textSecondaryColor
+                    textAlign = Paint.Align.CENTER
+                    textSize = (h * 0.09f).coerceIn(11f, 18f)
+                    typeface = activeTheme.labelTypeface
+                }
+                canvas.drawText(ellipsize(idlePaint, "Route Planner Idle", textW), rect.exactCenterX(), rect.exactCenterY(), idlePaint)
+            }
+        }
+    }
+
+    private fun drawRoutePlannerHero(canvas: Canvas, inner: Rect, tile: TileDef) {
+        val w = inner.width().toFloat()
+        val h = inner.height().toFloat()
+        val pad = w * 0.05f
+        val packet = routeTripPacket
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = activeTheme.headingColor
+            textSize = (h * 0.065f).coerceIn(14f, 26f)
+            typeface = activeTheme.labelTypeface
+        }
+        val headerTitle = if (packet?.hasActiveTrip == true) "ACTIVE ROUTE" else (packet?.tripStatsTitle?.takeIf { it.isNotBlank() } ?: "TRIP STATS")
+        canvas.drawText(headerTitle, inner.left + pad, inner.top + titlePaint.textSize * 1.2f, titlePaint)
+
+        var y = inner.top + titlePaint.textSize * 1.8f
+        val contentW = w - 2 * pad
+
+        if (packet?.hasActiveTrip == true) {
+            // Destination Name
+            val destPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = activeTheme.textPrimaryColor
+                textSize = (h * 0.09f).coerceIn(18f, 34f)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            canvas.drawText(ellipsize(destPaint, packet.destinationName.ifEmpty { "Destination" }, contentW), inner.left + pad, y + destPaint.textSize, destPaint)
+            y += destPaint.textSize * 1.35f
+
+            // Distance & ETA big readout
+            val (dist, distU) = Units.convert(packet.distanceToDestinationMeters / 1000.0, "km", unitPrefs)
+            val etaStr = if (packet.etaDestinationEpochMs > 0) formatClockTime(packet.etaDestinationEpochMs, unitPrefs) else "${packet.durationToDestinationSeconds / 60}m"
+            val distPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = activeTheme.textAccentColor
+                textSize = (h * 0.11f).coerceIn(22f, 44f)
+                typeface = activeTheme.valueTypeface
+            }
+            val distStr = "${dist.roundToInt()} $distU"
+            canvas.drawText(distStr, inner.left + pad, y + distPaint.textSize, distPaint)
+
+            val etaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = activeTheme.textSecondaryColor
+                textSize = (h * 0.065f).coerceIn(13f, 24f)
+                typeface = activeTheme.labelTypeface
+            }
+            val distW = distPaint.measureText(distStr)
+            canvas.drawText(" · arrive $etaStr", inner.left + pad + distW, y + distPaint.textSize, etaPaint)
+            y += distPaint.textSize * 1.3f
+
+            // Battery Arrival Prediction
+            if (!packet.projectedArrivalSocPercent.isNaN()) {
+                val arriveSoc = packet.projectedArrivalSocPercent.toInt()
+                val diff = if (!packet.plannedArrivalSocPercent.isNaN()) (packet.projectedArrivalSocPercent - packet.plannedArrivalSocPercent).roundToInt() else 0
+                val vsPlan = when { diff == 0 -> "on plan"; diff > 0 -> "+$diff% vs plan"; else -> "$diff% vs plan" }
+                val socLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = arrivalSocColor(arriveSoc)
+                    textSize = (h * 0.065f).coerceIn(13f, 24f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                canvas.drawText(ellipsize(socLabelPaint, "Arrive with ~$arriveSoc% · $vsPlan", contentW), inner.left + pad, y + socLabelPaint.textSize, socLabelPaint)
+                y += socLabelPaint.textSize * 1.4f
+            }
+
+            // Divider
+            val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = activeTheme.cardBorderColor ?: Color.argb(40, 255, 255, 255)
+                strokeWidth = 1.5f
+            }
+            canvas.drawLine(inner.left + pad, y, inner.right - pad, y, divPaint)
+            y += 8f
+
+            // Next Charging Stop (if any)
+            if (packet.nextStopName.isNotBlank()) {
+                val stopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textPrimaryColor
+                    textSize = (h * 0.06f).coerceIn(12f, 22f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                val stalls = if (packet.nextStopStallsAvailable >= 0) " (${packet.nextStopStallsAvailable}/${packet.nextStopStallsTotal} stalls free)" else ""
+                val stopText = "Next stop: ${packet.nextStopName}$stalls"
+                canvas.drawText(ellipsize(stopPaint, stopText, contentW), inner.left + pad, y + stopPaint.textSize, stopPaint)
+                y += stopPaint.textSize * 1.3f
+
+                val dwell = if (packet.nextStopChargeDurationSeconds > 0) " · charge ${packet.nextStopChargeDurationSeconds / 60}m to ${packet.nextStopTargetSocPercent.toInt()}%" else ""
+                val nextDetailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textSecondaryColor
+                    textSize = (h * 0.05f).coerceIn(11f, 18f)
+                    typeface = activeTheme.labelTypeface
+                }
+                val (nsDist, nsDistU) = Units.convert(packet.distanceToNextStopMeters / 1000.0, "km", unitPrefs)
+                val nsEta = if (packet.etaNextStopEpochMs > 0) formatClockTime(packet.etaNextStopEpochMs, unitPrefs) else "${packet.durationToNextStopSeconds / 60}m"
+                canvas.drawText(ellipsize(nextDetailPaint, "${nsDist.roundToInt()} $nsDistU · arrive $nsEta$dwell", contentW), inner.left + pad, y + nextDetailPaint.textSize, nextDetailPaint)
+                y += nextDetailPaint.textSize * 1.35f
+            }
+
+            // Efficiency comparison: Plan vs Actual
+            if (!packet.expectedEfficiencyWhPerKm.isNaN()) {
+                val (pVal, pU) = Units.convert(packet.expectedEfficiencyWhPerKm.toDouble(), "Wh/km", unitPrefs)
+                val effStr = buildString {
+                    append("Expected: ")
+                    append(String.format(Locale.US, "%.1f %s", pVal, pU))
+                    if (!packet.actualEfficiencyWhPerKm.isNaN()) {
+                        val (aVal, aU) = Units.convert(packet.actualEfficiencyWhPerKm.toDouble(), "Wh/km", unitPrefs)
+                        append(" · Actual: ")
+                        append(String.format(Locale.US, "%.1f %s", aVal, aU))
+                    }
+                }
+                val effPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textSecondaryColor
+                    textSize = (h * 0.05f).coerceIn(11f, 18f)
+                    typeface = activeTheme.labelTypeface
+                }
+                canvas.drawText(ellipsize(effPaint, effStr, contentW), inner.left + pad, y + effPaint.textSize, effPaint)
+                y += effPaint.textSize * 1.35f
+            }
+
+            // Conditions ahead banner
+            if (packet.conditionsAhead.isNotBlank()) {
+                val condPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(255, 179, 0) // Amber
+                    textSize = (h * 0.05f).coerceIn(11f, 18f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                canvas.drawText(ellipsize(condPaint, "☁ ${packet.conditionsAhead}", contentW), inner.left + pad, y + condPaint.textSize, condPaint)
+            }
+        } else {
+            // No active trip: Rich Since Home stats
+            if (packet != null && !packet.tripStatsDistanceKm.isNaN() && packet.tripStatsDistanceKm > 0) {
+                val (d, u) = Units.convert(packet.tripStatsDistanceKm, "km", unitPrefs)
+                val (eff, effU) = if (!packet.tripStatsEfficiencyWhPerKm.isNaN()) {
+                    Units.convert(packet.tripStatsEfficiencyWhPerKm, "Wh/km", unitPrefs)
+                } else (0.0 to "")
+
+                val distPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textAccentColor
+                    textSize = (h * 0.12f).coerceIn(24f, 48f)
+                    typeface = activeTheme.valueTypeface
+                }
+                val distStr = "${String.format(Locale.US, "%.1f", d)} $u"
+                canvas.drawText(distStr, inner.left + pad, y + distPaint.textSize, distPaint)
+                y += distPaint.textSize * 1.35f
+
+                val statPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textPrimaryColor
+                    textSize = (h * 0.065f).coerceIn(13f, 24f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                val stat1 = "${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh used" +
+                    if (effU.isNotEmpty()) " · ${String.format(Locale.US, "%.1f", eff)} $effU" else ""
+                canvas.drawText(ellipsize(statPaint, stat1, contentW), inner.left + pad, y + statPaint.textSize, statPaint)
+                y += statPaint.textSize * 1.35f
+
+                val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textSecondaryColor
+                    textSize = (h * 0.055f).coerceIn(11f, 20f)
+                    typeface = activeTheme.labelTypeface
+                }
+                val chargeSummary = if (packet.tripStatsChargesCount > 0) {
+                    val mins = packet.tripStatsChargingSeconds / 60
+                    "${packet.tripStatsChargesCount} charges · +${packet.tripStatsChargedKwh.roundToInt()} kWh · ${mins}m charging"
+                } else "No charging stops"
+                canvas.drawText(ellipsize(subPaint, chargeSummary, contentW), inner.left + pad, y + subPaint.textSize, subPaint)
+                y += subPaint.textSize * 1.35f
+
+                if (packet.tripStatsDays > 1) {
+                    canvas.drawText("Road trip across ${packet.tripStatsDays} days", inner.left + pad, y + subPaint.textSize, subPaint)
+                }
+            } else {
+                val idlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = activeTheme.textSecondaryColor
+                    textAlign = Paint.Align.CENTER
+                    textSize = (h * 0.07f).coerceIn(13f, 22f)
+                    typeface = activeTheme.labelTypeface
+                }
+                canvas.drawText("Route Planner Idle", inner.exactCenterX(), inner.exactCenterY() - 10f, idlePaint)
+                val subIdlePaint = Paint(idlePaint).apply {
+                    textSize = (h * 0.05f).coerceIn(11f, 16f)
+                }
+                canvas.drawText("Plan a trip in EV Route Planner to see live progress", inner.exactCenterX(), inner.exactCenterY() + 20f, subIdlePaint)
+            }
+        }
     }
 
     /**
@@ -1672,12 +2158,14 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             val gauge = tile.gaugeRange ?: (0.0..100.0)
             val fraction = currentSoc?.let { v -> ((v - gauge.start) / (gauge.endInclusive - gauge.start)).coerceIn(0.0, 1.0) }
             val radius = minOf(dialRect.width(), dialRect.height()) * 0.38f
+            val arrival = socDialArrival(currentSoc, gauge)
             GaugeDrawing.drawBigGauge(
                 canvas, dialRect.exactCenterX(), dialRect.exactCenterY(), radius, fraction,
-                valueText = formatGaugeValue(value, tile.showUnits, 0),
+                valueText = arrival?.text ?: formatGaugeValue(value, tile.showUnits, 0),
                 label = tile.label,
                 ringColor = { frac -> tile.gaugeColorRules?.resolve(currentSoc, latestValues) ?: activeTheme.resolveGaugeColor(frac) },
                 theme = activeTheme,
+                markerFraction = arrival?.fraction,
             )
             val y = inner.top + dialH + 2f
             val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1715,7 +2203,21 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         canvas.drawText(headerText, headerLeft, headerY, headerTitlePaint)
         val headerRight = headerLeft + headerTitlePaint.measureText(headerText)
 
-        if (filterResult.subtitle != null) {
+        val tripPkt = routeTripPacket
+        if (tripPkt?.hasActiveTrip == true && !tripPkt.projectedArrivalSocPercent.isNaN()) {
+            val arriveSoc = tripPkt.projectedArrivalSocPercent.toInt()
+            val diff = if (!tripPkt.plannedArrivalSocPercent.isNaN()) (tripPkt.projectedArrivalSocPercent - tripPkt.plannedArrivalSocPercent).roundToInt() else 0
+            val vsPlan = when { diff == 0 -> "on plan"; diff > 0 -> "+$diff%"; else -> "$diff%" }
+            val arrivalText = "Arrive ~$arriveSoc% ($vsPlan)"
+            val arrivalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = arrivalSocColor(arriveSoc)
+                textSize = (headerH * 0.50f).coerceIn(12f, 20f)
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.RIGHT
+            }
+            val arrLeft = inner.right - totalW * 0.04f - arrivalPaint.measureText(arrivalText)
+            if (arrLeft > headerRight + 12f) canvas.drawText(arrivalText, inner.right - totalW * 0.04f, headerY, arrivalPaint)
+        } else if (filterResult.subtitle != null) {
             val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(255, 196, 64)
                 textSize = (headerH * 0.45f).coerceIn(12f, 18f)

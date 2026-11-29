@@ -26,6 +26,7 @@ private val MOTOR_DRIVE_TYPE_KEY = stringPreferencesKey("motor_drive_type")
 private val AUTO_SCAN_DTC_ON_HERO_KEY = booleanPreferencesKey("auto_scan_dtc_on_hero")
 private val SOC_FAST_CHARGE_THRESHOLD_KEY = intPreferencesKey("soc_fast_charge_threshold")
 private val MIN_FAST_CHARGE_POWER_KW_KEY = intPreferencesKey("min_fast_charge_power_kw")
+private val ARRIVAL_READOUT_GAP_KEY = intPreferencesKey("arrival_readout_gap_percent")
 private val UNIT_SYSTEM_KEY = stringPreferencesKey("unit_system")
 private val DISTANCE_UNIT_KEY = stringPreferencesKey("distance_unit")
 private val TEMPERATURE_UNIT_KEY = stringPreferencesKey("temperature_unit")
@@ -164,5 +165,18 @@ class DashboardLayoutConfig(private val context: Context) {
 
     suspend fun setMinFastChargePowerKw(kw: Int) {
         context.dashboardLayoutDataStore.edit { it[MIN_FAST_CHARGE_POWER_KW_KEY] = kw }
+    }
+
+    /**
+     * When current SoC minus the Route Planner's projected arrival SoC is at or below this many
+     * points, the SoC dial reads "50/35%" instead of just "50%" - the arrival line sits too close
+     * to the ring's end to read on its own. Defaults to 20.
+     */
+    val arrivalReadoutGapPercent: Flow<Int> = context.dashboardLayoutDataStore.data.map {
+        it[ARRIVAL_READOUT_GAP_KEY] ?: 20
+    }
+
+    suspend fun setArrivalReadoutGapPercent(percent: Int) {
+        context.dashboardLayoutDataStore.edit { it[ARRIVAL_READOUT_GAP_KEY] = percent }
     }
 }
