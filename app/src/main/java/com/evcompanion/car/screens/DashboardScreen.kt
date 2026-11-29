@@ -1611,7 +1611,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
 
         // Cell 1: PLAN (from Route Planner)
         val (planVal, planUnit) = Units.convert(packet.expectedEfficiencyWhPerKm.toDouble(), "Wh/km", unitPrefs)
-        val planText = String.format(Locale.US, "%.1f %s", planVal, planUnit)
+        val planText = GaugeDrawing.formatValue(planVal, planUnit, decimals(planVal, planUnit))
 
         // Cell 2: INSTANT
         val instant = tile.values.getOrNull(1)?.resolve(latestValues)?.inUnits(unitPrefs)
@@ -1628,23 +1628,20 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             (tile.values.getOrNull(2)?.sublabel ?: "TRIP") to tripDistText,
         )
 
+        // Same sizing as the plain grid (drawTileContent): fitReadoutSize measures the unit at its
+        // small drawn size, and the size only ratchets down while the slot stays the same.
+        val fitted = cells.indices.minOfOrNull { i ->
+            val base = (cells[i].rect.height() * 0.42f).coerceIn(10f, 60f)
+            GaugeDrawing.fitReadoutSize(base, items[i].second, cells[i].rect.width() * 0.98f, activeTheme)
+        } ?: 10f
         val key = "${rect.width()}x${rect.height()}:${tile.id}_plan"
-        val textSize = gridTextSizes.getOrPut(key) {
-            val cellW = (cells.firstOrNull()?.rect?.width() ?: rect.width()).toFloat()
-            val cellH = (cells.firstOrNull()?.rect?.height() ?: rect.height()).toFloat()
-            val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = activeTheme.valueTypeface }
-            items.minOf { (_, text) ->
-                val base = (cellH * 0.38f).coerceAtMost(cellW * 0.28f).coerceIn(12f, 44f)
-                numberPaint.textSize = base
-                GaugeDrawing.shrinkToFit(numberPaint, text, cellW * 0.85f)
-            }
-        }
+        val textSize = minOf(fitted, gridTextSizes[key] ?: Float.MAX_VALUE).also { gridTextSizes[key] = it }
 
         items.forEachIndexed { i, (sublabel, text) ->
             val cell = cells.getOrNull(i) ?: return@forEachIndexed
             GaugeDrawing.drawReadout(
                 canvas, cell.cx, cell.cy, textSize,
-                sublabel, text, maxWidth = cell.rect.width() * 0.9f, theme = activeTheme,
+                sublabel, text, maxWidth = cell.rect.width() * 0.98f, theme = activeTheme,
             )
         }
     }
@@ -1682,31 +1679,36 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             canvas.drawText(destText, rect.left + pad, y + destPaint.textSize, destPaint)
             y += destPaint.textSize * 1.3f
 
-            // Line 2: Distance & ETA
+            // One fact per line: distance, arrival time, arrival SoC, over/under plan.
             val (dist, distU) = Units.convert(packet.distanceToDestinationMeters / 1000.0, "km", unitPrefs)
             val etaStr = if (packet.etaDestinationEpochMs > 0) formatClockTime(packet.etaDestinationEpochMs, unitPrefs)
                 else "${packet.durationToDestinationSeconds / 60}m"
-            val distEtaText = "${dist.roundToInt()} $distU · arrive $etaStr"
             val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = activeTheme.textSecondaryColor
                 textSize = (h * 0.09f).coerceIn(11f, 18f)
                 typeface = activeTheme.labelTypeface
             }
-            canvas.drawText(ellipsize(detailPaint, distEtaText, textW), rect.left + pad, y + detailPaint.textSize, detailPaint)
-            y += detailPaint.textSize * 1.25f
+            for (line in listOf("${dist.roundToInt()} $distU", "arrive $etaStr")) {
+                canvas.drawText(ellipsize(detailPaint, line, textW), rect.left + pad, y + detailPaint.textSize, detailPaint)
+                y += detailPaint.textSize * 1.25f
+            }
 
-            // Line 3: Arrival SoC
             if (!packet.projectedArrivalSocPercent.isNaN()) {
                 val arriveSoc = packet.projectedArrivalSocPercent.toInt()
-                val diff = if (!packet.plannedArrivalSocPercent.isNaN()) (packet.projectedArrivalSocPercent - packet.plannedArrivalSocPercent).roundToInt() else 0
-                val diffStr = when { diff == 0 -> "on plan"; diff > 0 -> "+$diff% vs plan"; else -> "$diff% vs plan" }
                 val socPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = arrivalSocColor(arriveSoc)
                     textSize = (h * 0.095f).coerceIn(11f, 19f)
                     typeface = Typeface.DEFAULT_BOLD
                 }
-                canvas.drawText(ellipsize(socPaint, "Arrive ~$arriveSoc% · $diffStr", textW), rect.left + pad, y + socPaint.textSize, socPaint)
+                canvas.drawText(ellipsize(socPaint, "Arrive ~$arriveSoc%", textW), rect.left + pad, y + socPaint.textSize, socPaint)
                 y += socPaint.textSize * 1.25f
+
+                if (!packet.plannedArrivalSocPercent.isNaN()) {
+                    val diff = (packet.projectedArrivalSocPercent - packet.plannedArrivalSocPercent).roundToInt()
+                    val diffStr = when { diff == 0 -> "on plan"; diff > 0 -> "+$diff% over plan"; else -> "${-diff}% under plan" }
+                    canvas.drawText(ellipsize(detailPaint, diffStr, textW), rect.left + pad, y + detailPaint.textSize, detailPaint)
+                    y += detailPaint.textSize * 1.25f
+                }
             }
 
             // Line 4: Next stop or stats
@@ -2739,9 +2741,13 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         )
     }
 
-    private fun decimals(value: DecodedValue?): Int {
-        val unit = value?.unit
-        return if (unit.isNullOrBlank() || unit == "%") 0 else 1
+    private fun decimals(value: DecodedValue?): Int = decimals(value?.value, value?.unit)
+
+    /** Efficiency units (mi/kWh, Wh/km, ...) drop the decimal from 10 up so narrow cells can use a bigger size. */
+    private fun decimals(value: Double?, unit: String?): Int = when {
+        unit.isNullOrBlank() || unit == "%" -> 0
+        unit.contains('/') && value != null && kotlin.math.abs(value) >= 10 -> 0
+        else -> 1
     }
 
     companion object {

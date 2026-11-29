@@ -29,7 +29,9 @@ Binding to `RouteTripBroadcastService` is restricted by an Android `signature` p
 - **Action**: `${applicationId}.action.BIND_ROUTE_PLAN`
 - **Candidate Packages**: `com.parkfour.evrouteplanner` (Release) and `com.parkfour.evrouteplanner.debug` (Debug).
 
-Only apps signed by the same developer key can bind to the service, preventing arbitrary third-party applications from reading live trip and destination coordinates.
+Only apps signed by the same developer key can bind to the service, preventing arbitrary third-party applications from reading live trip and destination coordinates. A debug EV Companion (local debug key) therefore cannot bind to the Play-signed planner; pair it with a debug planner build (`com.parkfour.evrouteplanner.debug`).
+
+**Connecting (EV Companion side)**: `RoutePlannerRepository` tries each candidate package in turn. If none can be bound (not installed, or signed with a different key), it does not poll: it registers for `ACTION_PACKAGE_ADDED`/`ACTION_PACKAGE_REPLACED` and tries again only when a candidate package is installed or updated. If an established binding dies (planner crash or update), it retries once after 5 s and then falls back to waiting for an install.
 
 ---
 
@@ -121,8 +123,8 @@ Only apps signed by the same developer key can bind to the service, preventing a
 These signals are recognized as virtual by `PresetCompatibilityAnalyzer`, maintaining 100% preset compatibility across all vehicle profiles.
 
 ### 2. Dashboard Tile Displays
-- **`route_planner` Tile** (only while linked): Dedicated tile showing destination distance, arrival SoC, planned vs actual efficiency, next stop details (with live stall occupancy like `6/8 stalls`), and road-trip stats.
-- **`efficiency` Tile**: Displays model-planned efficiency alongside trip average and instant consumption.
+- **`route_planner` Tile** (only while linked): One fact per line - route/destination, distance, arrival time, projected arrival SoC (colored), and over/under plan (`3% under plan`, `+2% over plan`, `on plan`) - then the next stop (with live stall occupancy like `6/8 free`) or road-trip stats.
+- **`efficiency` Tile**: Shows the planner's PLAN efficiency in place of net kWh, alongside trip average, instant and trip distance; sized like the other grid tiles. Efficiency values of 10 or more drop the decimal (`10 mi/kWh`, `155 Wh/km`) so the narrow cells can use a larger size.
 - **`state_of_charge` Tile**: Draws a bold marker line on the SoC ring at the projected arrival SoC; once current SoC is within the "Show arrival SoC in dial" setting (default 20 points) of it, the readout becomes `50/35%`.
 - **Layout swap**: The `route_planner` tile replaces Pack V/I/P on Drive while the planner is linked, and Pack V/I/P moves to Power Limits' spot on Battery Health (`when`/`replaces` in the dashboard JSON).
 - **Hero View**: Expanded destination, next-stop breakdown, plan-vs-actual efficiency and conditions ahead.

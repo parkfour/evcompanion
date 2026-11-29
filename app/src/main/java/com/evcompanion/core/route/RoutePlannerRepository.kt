@@ -1,8 +1,10 @@
 package com.evcompanion.core.route
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.RemoteException
@@ -129,7 +131,7 @@ class RoutePlannerRepository(
     fun connect() {
         if (bindRequested) return
         for (pkg in CANDIDATE_PACKAGES) {
-            val intent = Intent(bindAction(pkg)).setPackage(pkg)
+            val intent = Intent(bindAction(pkg)).apply { setPackage(pkg) }
             val bound = try {
                 context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
             } catch (e: SecurityException) {
@@ -143,12 +145,38 @@ class RoutePlannerRepository(
             // A failed bindService() can still register the connection; release it.
             try { context.unbindService(serviceConnection) } catch (_: IllegalArgumentException) {}
         }
-        scheduleReconnect()
+        // Not installed, or signed with a different key: retrying can't help until a planner
+        // package is installed or updated, so wait for that instead of polling.
+        DebugFileLogger.i(TAG, "No Route Planner to bind; waiting for one to be installed")
+        watchForPlannerInstall()
+    }
+
+    private var packageReceiver: BroadcastReceiver? = null
+
+    private fun watchForPlannerInstall() {
+        if (packageReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) = onPackageChanged(intent.data?.schemeSpecificPart)
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        // Protected system broadcasts - no exported flag needed.
+        context.registerReceiver(receiver, filter)
+        packageReceiver = receiver
+    }
+
+    internal fun onPackageChanged(pkg: String?) {
+        if (pkg in CANDIDATE_PACKAGES) connect()
     }
 
     fun disconnect() {
         reconnectJob?.cancel()
         stalenessMonitorJob?.cancel()
+        packageReceiver?.let { r -> try { context.unregisterReceiver(r) } catch (_: IllegalArgumentException) {} }
+        packageReceiver = null
         unbindSafe()
     }
 

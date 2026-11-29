@@ -140,6 +140,39 @@ class RoutePlannerRepositoryTest {
     }
 
     @Test
+    fun `without a planner it waits for an install instead of polling`() = runTest {
+        var bindCalls = 0
+        var receivers = 0
+        val context = object : android.content.ContextWrapper(null) {
+            override fun bindService(service: android.content.Intent, conn: android.content.ServiceConnection, flags: Int): Boolean {
+                bindCalls++
+                return false
+            }
+            override fun unbindService(conn: android.content.ServiceConnection) {}
+            override fun registerReceiver(r: android.content.BroadcastReceiver?, f: android.content.IntentFilter): android.content.Intent? {
+                receivers++
+                return null
+            }
+            override fun unregisterReceiver(r: android.content.BroadcastReceiver) {}
+        }
+        val (repo, _) = createRepository(this, context)
+        val onePass = RoutePlannerRepository.CANDIDATE_PACKAGES.size
+
+        repo.connect()
+        testScheduler.advanceTimeBy(60_000L)
+        assertEquals("no retries while nothing is installed", onePass, bindCalls)
+        assertEquals(1, receivers)
+
+        repo.onPackageChanged("com.example.unrelated")
+        assertEquals(onePass, bindCalls)
+
+        repo.onPackageChanged("com.parkfour.evrouteplanner.debug")
+        assertEquals("a planner install triggers a fresh attempt", 2 * onePass, bindCalls)
+        assertEquals("receiver is registered only once", 1, receivers)
+        repo.disconnect()
+    }
+
+    @Test
     fun `disconnect clears external values from polling engine`() = runTest {
         val dummyContext = object : android.content.ContextWrapper(null) {}
         val (repo, engine) = createRepository(this, dummyContext)
