@@ -32,6 +32,9 @@ object GaugeDrawing {
         ringColor: (Double) -> Int = ::defaultGaugeColor,
         theme: DashboardTheme = DefaultDashboardTheme,
         markerFraction: Double? = null,
+        // Optional small line under the value (e.g. projected arrival SoC), drawn in [subColor].
+        subText: String? = null,
+        subColor: Int = theme.textSecondaryColor,
     ) {
         val strokeWidth = radius * theme.gaugeStrokeRatio
         val rect = RectF(centerX - radius, centerY - radius, centerX + radius, centerY + radius)
@@ -132,6 +135,16 @@ object GaugeDrawing {
         val valY = if (isSwept) centerY + valuePaint.textSize * 0.20f else centerY + valuePaint.textSize * 0.35f
         canvas.drawText(valueText, centerX, valY, valuePaint)
 
+        if (subText != null) {
+            val subPaint = Paint(valuePaint).apply {
+                textSize = radius * 0.17f
+                typeface = theme.labelTypeface
+                color = subColor
+            }
+            subPaint.textSize = shrinkToFit(subPaint, subText, radius * 1.3f)
+            canvas.drawText(subText, centerX, valY + subPaint.textSize * 1.35f, subPaint)
+        }
+
         val labelPaint = Paint(valuePaint).apply {
             textSize = radius * 0.15f
             typeface = theme.labelTypeface
@@ -160,12 +173,13 @@ object GaugeDrawing {
         // 1 (default) = fully opaque. Used to fade a value out in place (e.g. the Motor RPM
         // tile's front cell once the vehicle is found to be RWD-only) without changing layout.
         alpha: Float = 1f,
+        valueColor: Int = theme.textPrimaryColor,
     ) {
         fun withAlpha(color: Int): Int =
             Color.argb((255 * alpha.coerceIn(0f, 1f)).toInt(), Color.red(color), Color.green(color), Color.blue(color))
 
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = withAlpha(theme.textPrimaryColor)
+            color = withAlpha(valueColor)
             textAlign = Paint.Align.CENTER
             this.textSize = textSize
             typeface = theme.valueTypeface

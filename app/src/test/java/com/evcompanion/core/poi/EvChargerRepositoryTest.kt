@@ -126,29 +126,29 @@ class EvChargerRepositoryTest {
     }
 
     @Test
-    fun parseOpenChargeMapJson_readsPowerPlugsOperatorAndSkipsBadEntries() {
-        // Shape of a real api.openchargemap.io /v3/poi response (compact=false, verbose=false).
-        val json = """[
-            {"ID":318791,"OperatorInfo":{"Title":"ChargePoint"},"NumberOfPoints":null,
-             "AddressInfo":{"Title":"Whelch Dr","AddressLine1":"8603 Whelch Drive","Town":"Panama City Beach","Latitude":30.182,"Longitude":-85.781},
-             "Connections":[{"PowerKW":3.7,"Quantity":2},{"PowerKW":7.2}]},
-            {"ID":2,"AddressInfo":{"Title":"Fast site","Latitude":30.30,"Longitude":-85.80},
-             "Connections":[{"PowerKW":50.0,"Quantity":1},{"PowerKW":250.0,"Quantity":4}],"NumberOfPoints":6},
-            {"ID":3,"AddressInfo":{"Latitude":30.171,"Longitude":-85.80},"Connections":[]},
-            {"ID":4,"AddressInfo":{"Title":"no coordinates"}}
-        ]"""
+    fun parseNrelJson_readsPowerPlugsNetworkAndSkipsBadEntries() {
+        // Shape of a real developer.nlr.gov alt-fuel-stations/v1/nearest.json response (trimmed).
+        val json = """{"total_results":4,"fuel_stations":[
+            {"id":318791,"station_name":"Whelch Dr","street_address":"8603 Whelch Drive","city":"Panama City Beach",
+             "latitude":30.182,"longitude":-85.781,"ev_network":"ChargePoint Network","ev_level2_evse_num":2,"ev_dc_fast_num":null,
+             "ev_charging_units":[{"connectors":{"J1772":{"power_kw":7.2,"port_count":2},"CHADEMO":{"power_kw":null,"port_count":0}}}]},
+            {"id":2,"station_name":"Fast site","latitude":30.30,"longitude":-85.80,"ev_dc_fast_num":4,"ev_level2_evse_num":2,
+             "ev_charging_units":[{"connectors":{"J1772COMBO":{"power_kw":50.0}}},{"connectors":{"J1772COMBO":{"power_kw":250.0}}}]},
+            {"id":3,"station_name":"","latitude":30.171,"longitude":-85.80},
+            {"id":4,"station_name":"no coordinates"}
+        ]}"""
 
-        val parsed = EvChargerRepository.parseOpenChargeMapJson(json, 30.17, -85.80)
+        val parsed = EvChargerRepository.parseNrelJson(json, 30.17, -85.80)
 
         assertEquals(listOf("3", "318791", "2"), parsed.map { it.id }) // nearest first, ID 4 skipped
         val cp = parsed.first { it.id == "318791" }
-        assertEquals("ChargePoint", cp.network)
+        assertEquals("ChargePoint Network", cp.network)
         assertEquals("8603 Whelch Drive, Panama City Beach", cp.address)
-        assertEquals(7, cp.maxPowerKw)  // max over connections
-        assertEquals(3, cp.plugCount)   // NumberOfPoints missing -> sum of Quantity (2 + default 1)
+        assertEquals(7, cp.maxPowerKw)  // max over connectors, null power ignored
+        assertEquals(2, cp.plugCount)
         val fast = parsed.first { it.id == "2" }
         assertEquals(250, fast.maxPowerKw)
-        assertEquals(6, fast.plugCount)
+        assertEquals(6, fast.plugCount) // DC fast + level 2
         val bare = parsed.first { it.id == "3" }
         assertEquals("EV Charger", bare.name)
         assertEquals(0, bare.maxPowerKw) // unknown, not guessed

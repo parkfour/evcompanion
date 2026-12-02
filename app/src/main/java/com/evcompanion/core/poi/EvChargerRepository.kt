@@ -74,9 +74,9 @@ class EvChargerRepository(
     private var retryAfterMillis = 0L
 
     private fun fetchLiveChargers(lat: Double, lon: Double) {
-        val apiKey = BuildConfig.OCM_API_KEY
+        val apiKey = BuildConfig.NREL_API_KEY
         if (apiKey.isBlank()) {
-            DebugFileLogger.w(tag, "No Open Charge Map key in this build (OCM_API_KEY) - charger lookup disabled")
+            DebugFileLogger.w(tag, "No NREL key in this build (NREL_API_KEY) - charger lookup disabled")
             return
         }
         if (System.currentTimeMillis() < retryAfterMillis) {
@@ -86,24 +86,26 @@ class EvChargerRepository(
         }
         scope.launch(Dispatchers.IO) {
             try {
+                // NREL's Alternative Fuel Stations API (US + Canada). The lab became NLR, so the host
+                // is developer.nlr.gov - developer.nrel.gov no longer resolves.
                 val url = URL(
-                    "https://api.openchargemap.io/v3/poi/?output=json&compact=false&verbose=false" +
-                        "&latitude=$lat&longitude=$lon&distance=$SEARCH_RADIUS_KM&distanceunit=KM&maxresults=$MAX_RESULTS",
+                    "https://developer.nlr.gov/api/alt-fuel-stations/v1/nearest.json?fuel_type=ELEC&status=E&access=public" +
+                        "&latitude=$lat&longitude=$lon&radius=$SEARCH_RADIUS_MILES&limit=$MAX_RESULTS",
                 )
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 8000
                     readTimeout = 15000
                     requestMethod = "GET"
-                    setRequestProperty("X-API-Key", apiKey)
+                    setRequestProperty("X-Api-Key", apiKey)
                     setRequestProperty("User-Agent", "EVCompanion/${BuildConfig.VERSION_NAME} (Android Auto)")
                 }
                 try {
                     if (conn.responseCode != 200) throw java.io.IOException("HTTP ${conn.responseCode}")
                     val response = conn.inputStream.bufferedReader().use { it.readText() }
-                    val chargers = parseOpenChargeMapJson(response, lat, lon)
+                    val chargers = parseNrelJson(response, lat, lon)
                     _nearbyChargers.value = chargers
                     failures = 0
-                    DebugFileLogger.i(tag, "Open Charge Map: ${chargers.size} chargers within ${SEARCH_RADIUS_KM}km")
+                    DebugFileLogger.i(tag, "NREL: ${chargers.size} chargers within ${SEARCH_RADIUS_MILES}mi")
                 } finally {
                     conn.disconnect()
                 }
@@ -119,44 +121,45 @@ class EvChargerRepository(
     }
 
     companion object {
-        private const val SEARCH_RADIUS_KM = 40
+        private const val SEARCH_RADIUS_MILES = 25
         private const val MAX_RESULTS = 60 // enough to still find fast chargers when the low-SoC filter kicks in
 
-        /** Open Charge Map /v3/poi response -> chargers, nearest first. Malformed entries are skipped. */
-        internal fun parseOpenChargeMapJson(jsonString: String, userLat: Double, userLon: Double): List<EvCharger> {
+        /** NREL alt-fuel-stations nearest.json response -> chargers, nearest first. Malformed entries are skipped. */
+        internal fun parseNrelJson(jsonString: String, userLat: Double, userLon: Double): List<EvCharger> {
             val list = mutableListOf<EvCharger>()
             try {
-                val pois = org.json.JSONArray(jsonString)
-                for (i in 0 until pois.length()) {
-                    val poi = pois.optJSONObject(i) ?: continue
-                    val info = poi.optJSONObject("AddressInfo") ?: continue
-                    if (!info.has("Latitude") || !info.has("Longitude")) continue
-                    val lat = info.optDouble("Latitude")
-                    val lon = info.optDouble("Longitude")
+                val stations = JSONObject(jsonString).optJSONArray("fuel_stations") ?: return emptyList()
+                for (i in 0 until stations.length()) {
+                    val st = stations.optJSONObject(i) ?: continue
+                    val lat = st.optDouble("latitude")
+                    val lon = st.optDouble("longitude")
+                    if (lat.isNaN() || lon.isNaN()) continue
                     fun JSONObject.text(key: String): String? = optString(key).takeIf { it.isNotBlank() && it != "null" }
 
-                    val operator = poi.optJSONObject("OperatorInfo")?.text("Title")
-                    val connections = poi.optJSONArray("Connections")
+                    // Per-connector power lives in ev_charging_units[].connectors.<type>.power_kw.
                     var maxPower = 0.0
-                    var plugs = 0
-                    for (c in 0 until (connections?.length() ?: 0)) {
-                        val conn = connections?.optJSONObject(c) ?: continue
-                        maxPower = maxOf(maxPower, conn.optDouble("PowerKW", 0.0).takeUnless { it.isNaN() } ?: 0.0)
-                        plugs += conn.optInt("Quantity", 1).coerceAtLeast(1)
+                    val units = st.optJSONArray("ev_charging_units")
+                    for (u in 0 until (units?.length() ?: 0)) {
+                        val connectors = units?.optJSONObject(u)?.optJSONObject("connectors") ?: continue
+                        for (type in connectors.keys()) {
+                            val kw = connectors.optJSONObject(type)?.optDouble("power_kw") ?: continue
+                            if (!kw.isNaN()) maxPower = maxOf(maxPower, kw)
+                        }
                     }
-                    val address = listOfNotNull(info.text("AddressLine1"), info.text("Town")).joinToString(", ")
+                    val plugs = listOf("ev_dc_fast_num", "ev_level2_evse_num", "ev_level1_evse_num").sumOf { st.optInt(it, 0) }
+                    val address = listOfNotNull(st.text("street_address"), st.text("city")).joinToString(", ")
 
                     list.add(
                         EvCharger(
-                            id = poi.optString("ID", "ocm_$i"),
-                            name = info.text("Title") ?: operator ?: "EV Charger",
+                            id = st.optString("id", "nrel_$i"),
+                            name = st.text("station_name") ?: "EV Charger",
                             address = address,
                             latitude = lat,
                             longitude = lon,
                             // 0 = unknown: shown as "?kW" and excluded from the low-SoC fast filter.
                             maxPowerKw = maxPower.toInt(),
-                            plugCount = poi.optInt("NumberOfPoints", 0).takeIf { it > 0 } ?: plugs,
-                            network = operator,
+                            plugCount = plugs,
+                            network = st.text("ev_network"),
                             distanceMiles = calculateDistanceMiles(userLat, userLon, lat, lon),
                         ),
                     )

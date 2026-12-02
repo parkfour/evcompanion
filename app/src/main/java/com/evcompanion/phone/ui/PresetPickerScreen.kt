@@ -83,7 +83,6 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
     val vehicleProfileWarnings by viewModel.vehicleProfileWarnings.collectAsState()
     val socThreshold by viewModel.socFastChargeThreshold.collectAsState()
     val minPowerKw by viewModel.minFastChargePowerKw.collectAsState()
-    val arrivalGap by viewModel.arrivalReadoutGapPercent.collectAsState()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -807,22 +806,6 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                                     onClick = { if (minPowerKw < 350) viewModel.setMinFastChargePowerKw(minPowerKw + 25) },
                                     enabled = minPowerKw < 350
                                 ) { Text("+25") }
-                            }
-                        }
-                    )
-                    ListItem(
-                        headlineContent = { Text("Show arrival SoC in dial: within $arrivalGap%") },
-                        supportingContent = { Text("With an EV Route Planner trip, the SoC dial reads \"now/arrival\" (e.g. 50/35%) once the two are this close") },
-                        trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                OutlinedButton(
-                                    onClick = { if (arrivalGap > 0) viewModel.setArrivalReadoutGapPercent(arrivalGap - 5) },
-                                    enabled = arrivalGap > 0
-                                ) { Text("-5%") }
-                                OutlinedButton(
-                                    onClick = { if (arrivalGap < 100) viewModel.setArrivalReadoutGapPercent(arrivalGap + 5) },
-                                    enabled = arrivalGap < 100
-                                ) { Text("+5%") }
                             }
                         }
                     )

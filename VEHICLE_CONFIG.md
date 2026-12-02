@@ -109,9 +109,9 @@ Each `networks` rule matches a charger whose **operator or name contains** `matc
 | `maxKw` | Number | The most your car gets on this network. If several rules match, the first one with a `maxKw` wins. |
 | `exclude` | Boolean | `true` hides matching chargers entirely, for sites your car can't use. Any matching `exclude` rule wins. |
 
-Charger data comes from [Open Charge Map](https://openchargemap.org). Its operator names are what
-you match against, e.g. Superchargers open to all cars are `Tesla (Including non-tesla)` and closed
-ones `Tesla (Tesla-only charging)`. E-GMP cars (IONIQ 5/6, EV6, EV9, GV60) generally top out around
+Charger data comes from NREL's Alternative Fuel Stations API (US and Canada). Rules match its
+network names (e.g. `Tesla`, `Electrify America`, `ChargePoint Network`, `EVGO`) and station names.
+NREL doesn't say which Superchargers are Tesla-only, so they all show. E-GMP cars (IONIQ 5/6, EV6, EV9, GV60) generally top out around
 125 kW on Superchargers, since those run at 400 V.
 
 ### ECUs (`ecus[]`)
