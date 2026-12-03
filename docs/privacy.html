@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EV Companion Privacy Policy</title>
+</head>
+<body>
+  <h1>EV Companion Privacy Policy</h1>
+
+  <p>Effective date: December 2, 2026</p>
+
+  <p>The published copy of this policy is at <a href="https://parkfour.com/apps/evcompanion/privacy.html">https://parkfour.com/apps/evcompanion/privacy.html</a>.</p>
+
+  <p>EV Companion (&quot;the app&quot;) is developed by Park Four, LLC (&quot;we&quot;, &quot;us&quot;). This policy explains what information the app handles, where it goes, and the choices you have.</p>
+
+  <p><strong>The short version:</strong> the app has no accounts, no ads, no analytics and no server of its own. Your vehicle data stays on your phone. The only data that leaves your phone is (1) your approximate location, sent to a public charging-station directory to find nearby EV chargers, and (2) a feedback or debug log, and only when you choose to send one.</p>
+
+  <h2>Information the app handles</h2>
+
+  <h3>Vehicle data (stays on your device)</h3>
+  <p>When you connect the app to an OBD-II Bluetooth adapter in your car, it reads vehicle information such as battery state of charge, voltage, current, power, temperatures, charging status, speed and odometer. This data is shown on your phone and on your car's display through Android Auto. It is processed on your device and is not sent to us or to anyone else unless you choose to share a debug log (see below). The app does not read your vehicle identification number (VIN).</p>
+
+  <h3>Location</h3>
+  <p>With your permission, the app uses your device's location to show EV charging stations near you on the Android Auto screen. To do this, it sends your location (latitude and longitude) to the U.S. Department of Energy's <strong>Alternative Fuel Stations API</strong> (developer.nlr.gov, operated by the National Laboratory of the Rockies, formerly NREL), asking for charging stations within about 25 miles (40 km). If that service has no stations for your area (for example outside the US and Canada) or can't be reached, the app sends the same request to <strong>Open Charge Map</strong> (api.openchargemap.io) instead. These services see the location in the query and your device's IP address, as with any internet request. We do not receive or store your location. Both services are operated independently of us; see <a href="https://afdc.energy.gov/data_download">https://afdc.energy.gov/data_download</a> and <a href="https://openchargemap.org">https://openchargemap.org</a> for information about them.</p>
+
+  <p>If you tap a charger to navigate to it, the app passes that charger's location to the navigation app you use (for example Google Maps or Waze), which handles it under its own privacy policy.</p>
+
+  <p>You can deny or revoke location permission at any time in Android Settings. The rest of the app keeps working without it; only the nearby-charger list will be unavailable.</p>
+
+  <h3>Bluetooth</h3>
+  <p>The app uses Bluetooth only to find and connect to your OBD-II adapter and any optional sensors you pick (for example a 12V battery monitor). It lists nearby and paired Bluetooth devices so that you can pick them. It remembers only the devices you picked, and does not transmit the list, except inside a debug log you choose to send (see below).</p>
+
+  <h3>Debug logs and feedback (only if you choose to send them)</h3>
+  <p>Debug logging is on by default and can be turned off in settings. The app saves logs of the data exchanged with your adapter and sensors in the app's private storage on your phone. It keeps only the most recent few sessions. These logs may contain vehicle data, the locations of chargers you navigated to, and the names and partial addresses of nearby Bluetooth devices seen when you scan. GPS positions are logged only if you turn on &quot;Add GPS data&quot;.</p>
+
+  <p>When you tap &quot;Share debug log&quot; or &quot;Feedback&quot;, the app prepares a message containing the logs and basic technical details (app version, Android version and phone model) and opens your phone's share sheet. Nothing is sent until you pick an app (for example, your email app) and send it yourself. Feedback emails go to <a href="mailto:apps@parkfour.com">apps@parkfour.com</a>. We use them only to diagnose problems and improve the app, and will delete them on request.</p>
+
+  <h3>Other Park Four apps on your phone</h3>
+  <p>If you also install EV Route Planner (another Park Four app), the two apps can exchange data directly on your phone: EV Companion shares live vehicle data with it, and shows your planned trip (destination, distance, arrival time and expected battery level) from it. Only apps signed by Park Four can connect, and the data does not leave your phone through this link.</p>
+
+  <h3>Settings</h3>
+  <p>Your app settings (chosen vehicle preset, dashboard layout, last-used adapter) are stored only on your device.</p>
+
+  <h2>What we don't do</h2>
+  <ul>
+    <li>We don't sell or rent your information.</li>
+    <li>We don't use advertising or analytics SDKs, and we don't track you across apps or websites.</li>
+    <li>We don't require an account or collect your name, email address or contact list.</li>
+  </ul>
+
+  <h2>How to delete your data</h2>
+  <p>EV Companion has no accounts, and everything the app stores is on your device.</p>
+
+  <ol>
+    <li><strong>Data on your phone:</strong> go to Android Settings &gt; Apps &gt; EV Companion &gt; Storage &gt; Clear storage, or uninstall the app. This removes all vehicle data, debug logs and settings.</li>
+    <li><strong>Feedback or debug logs you emailed to us:</strong> email <a href="mailto:apps@parkfour.com">apps@parkfour.com</a> with the subject &quot;Delete my EV Companion data&quot; from the address you sent them from. We will delete those emails and their attachments within 30 days and confirm by reply.</li>
+  </ol>
+
+  <p>We keep no other data about you.</p>
+
+  <h2>Children</h2>
+  <p>The app is not directed at children under 13, and we do not knowingly collect information from children.</p>
+
+  <h2>Security</h2>
+  <p>Data stored by the app is kept in its private storage, which other apps can't access. Connections to the charging-station services use HTTPS.</p>
+
+  <h2>Changes to this policy</h2>
+  <p>If the app's data practices change, we will update this policy and its effective date above.</p>
+
+  <h2>Contact</h2>
+  <p>Questions about this policy: <a href="mailto:apps@parkfour.com">apps@parkfour.com</a></p>
+</body>
+</html>
