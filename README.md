@@ -61,7 +61,8 @@ Phone app:
   Full screen opens a detail graph view. The app switches to the Charging page by itself
   when the car starts charging.
 - **Nearby chargers** (`core.poi`) - fetched from NREL's Alternative Fuel Stations API
-  (developer.nlr.gov) around the phone's location; US and Canada only. Below the vehicle
+  (developer.nlr.gov) around the phone's location, falling back to Open Charge Map when NREL
+  fails or finds nothing (e.g. outside the US and Canada). Below the vehicle
   profile's low-SoC threshold the list keeps only DC fast chargers; rates are capped at what the
   car accepts. NAV hands the charger to your navigation app.
 
@@ -144,10 +145,11 @@ keyPassword=...
 Without that file, release builds fall back to the debug key, which is fine
 locally but can't be uploaded to Play.
 
-The charger list needs an NREL Alternative Fuel Stations API key (free at
-developer.nlr.gov/signup; US and Canada stations only): put `NREL_API_KEY=...` in the
-gitignored `local.properties`, or set the `NREL_API_KEY` environment variable (CI reads a
-secret of that name). Without it the app builds and runs, with the charger
+The charger list uses an NREL Alternative Fuel Stations API key (free at
+developer.nlr.gov/signup; US and Canada) and an Open Charge Map key (free at openchargemap.org)
+as the fallback: put `NREL_API_KEY=...` and `OCM_API_KEY=...` in the gitignored
+`local.properties`, or set environment variables of those names (CI reads secrets of the same
+names). Either key alone works. Without it the app builds and runs, with the charger
 list disabled.
 
 **Application ID.** Release builds use `com.parkfour.evcompanion`. (0.13.0 to 0.13.6 were
@@ -173,7 +175,7 @@ CI builds it in two places once the secrets below are set on that server:
 
 The secrets, set separately on each server: `SIDELOAD_KEYSTORE_B64` (the keystore,
 base64-encoded), `SIDELOAD_KEY_ALIAS`, `SIDELOAD_STORE_PASSWORD` and `SIDELOAD_KEY_PASSWORD`,
-plus `NREL_API_KEY` for the charger list. Every release must be signed with the
+plus `NREL_API_KEY` and `OCM_API_KEY` for the charger list. Every release must be signed with the
 same key, or testers can't install an update over their current copy, so back the key up.
 
 **The sideload APK does not appear in a car.** Android Auto on the phone rejects every app not

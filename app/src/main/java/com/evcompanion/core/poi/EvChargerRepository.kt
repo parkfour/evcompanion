@@ -74,9 +74,10 @@ class EvChargerRepository(
     private var retryAfterMillis = 0L
 
     private fun fetchLiveChargers(lat: Double, lon: Double) {
-        val apiKey = BuildConfig.NREL_API_KEY
-        if (apiKey.isBlank()) {
-            DebugFileLogger.w(tag, "No NREL key in this build (NREL_API_KEY) - charger lookup disabled")
+        val nrelKey = BuildConfig.NREL_API_KEY
+        val ocmKey = BuildConfig.OCM_API_KEY
+        if (nrelKey.isBlank() && ocmKey.isBlank()) {
+            DebugFileLogger.w(tag, "No NREL_API_KEY or OCM_API_KEY in this build - charger lookup disabled")
             return
         }
         if (System.currentTimeMillis() < retryAfterMillis) {
@@ -86,29 +87,23 @@ class EvChargerRepository(
         }
         scope.launch(Dispatchers.IO) {
             try {
-                // NREL's Alternative Fuel Stations API (US + Canada). The lab became NLR, so the host
-                // is developer.nlr.gov - developer.nrel.gov no longer resolves.
-                val url = URL(
-                    "https://developer.nlr.gov/api/alt-fuel-stations/v1/nearest.json?fuel_type=ELEC&status=E&access=public" +
-                        "&latitude=$lat&longitude=$lon&radius=$SEARCH_RADIUS_MILES&limit=$MAX_RESULTS",
-                )
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 15000
-                    requestMethod = "GET"
-                    setRequestProperty("X-Api-Key", apiKey)
-                    setRequestProperty("User-Agent", "EVCompanion/${BuildConfig.VERSION_NAME} (Android Auto)")
+                // NREL first (US + Canada, better kW data). Open Charge Map when NREL fails or finds
+                // nothing - outside North America, rural gaps, or NREL's rate limit.
+                val nrel = if (nrelKey.isBlank()) null else try {
+                    parseNrelJson(download(nrelUrl(lat, lon), nrelKey), lat, lon)
+                } catch (e: java.io.IOException) {
+                    DebugFileLogger.w(tag, "NREL lookup failed (${e.message})")
+                    null
                 }
-                try {
-                    if (conn.responseCode != 200) throw java.io.IOException("HTTP ${conn.responseCode}")
-                    val response = conn.inputStream.bufferedReader().use { it.readText() }
-                    val chargers = parseNrelJson(response, lat, lon)
-                    _nearbyChargers.value = chargers
-                    failures = 0
-                    DebugFileLogger.i(tag, "NREL: ${chargers.size} chargers within ${SEARCH_RADIUS_MILES}mi")
-                } finally {
-                    conn.disconnect()
+                val (source, chargers) = when {
+                    !nrel.isNullOrEmpty() -> "NREL" to nrel
+                    ocmKey.isNotBlank() -> "Open Charge Map" to parseOpenChargeMapJson(download(ocmUrl(lat, lon), ocmKey), lat, lon)
+                    nrel != null -> "NREL" to nrel
+                    else -> throw java.io.IOException("NREL failed and no Open Charge Map key")
                 }
+                _nearbyChargers.value = chargers
+                failures = 0
+                DebugFileLogger.i(tag, "$source: ${chargers.size} chargers within ${SEARCH_RADIUS_MILES}mi")
             } catch (e: Exception) {
                 lastQueriedLat = null
                 lastQueriedLon = null
@@ -117,6 +112,33 @@ class EvChargerRepository(
                 retryAfterMillis = System.currentTimeMillis() + waitMillis
                 DebugFileLogger.w(tag, "Charger lookup failed (${e.message}), keeping previous chargers, retry in ${waitMillis / 1000}s")
             }
+        }
+    }
+
+    // NREL's Alternative Fuel Stations API. The lab became NLR, so the host is developer.nlr.gov -
+    // developer.nrel.gov no longer resolves.
+    private fun nrelUrl(lat: Double, lon: Double) =
+        "https://developer.nlr.gov/api/alt-fuel-stations/v1/nearest.json?fuel_type=ELEC&status=E&access=public" +
+            "&latitude=$lat&longitude=$lon&radius=$SEARCH_RADIUS_MILES&limit=$MAX_RESULTS"
+
+    private fun ocmUrl(lat: Double, lon: Double) =
+        "https://api.openchargemap.io/v3/poi/?output=json&compact=false&verbose=false" +
+            "&latitude=$lat&longitude=$lon&distance=$SEARCH_RADIUS_MILES&distanceunit=Miles&maxresults=$MAX_RESULTS"
+
+    /** GET [url] with the key in an X-Api-Key header (both APIs accept it); non-200 throws. */
+    private fun download(url: String, apiKey: String): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 15000
+            requestMethod = "GET"
+            setRequestProperty("X-Api-Key", apiKey)
+            setRequestProperty("User-Agent", "EVCompanion/${BuildConfig.VERSION_NAME} (Android Auto)")
+        }
+        try {
+            if (conn.responseCode != 200) throw java.io.IOException("HTTP ${conn.responseCode}")
+            return conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -160,6 +182,51 @@ class EvChargerRepository(
                             maxPowerKw = maxPower.toInt(),
                             plugCount = plugs,
                             network = st.text("ev_network"),
+                            distanceMiles = calculateDistanceMiles(userLat, userLon, lat, lon),
+                        ),
+                    )
+                }
+            } catch (e: Exception) {
+                DebugFileLogger.w("EvChargerRepo", "JSON parse error: ${e.message}")
+            }
+            return list.sortedBy { it.distanceMiles ?: Double.MAX_VALUE }
+        }
+
+        /** Open Charge Map /v3/poi response -> chargers, nearest first. Malformed entries are skipped. */
+        internal fun parseOpenChargeMapJson(jsonString: String, userLat: Double, userLon: Double): List<EvCharger> {
+            val list = mutableListOf<EvCharger>()
+            try {
+                val pois = org.json.JSONArray(jsonString)
+                for (i in 0 until pois.length()) {
+                    val poi = pois.optJSONObject(i) ?: continue
+                    val info = poi.optJSONObject("AddressInfo") ?: continue
+                    if (!info.has("Latitude") || !info.has("Longitude")) continue
+                    val lat = info.optDouble("Latitude")
+                    val lon = info.optDouble("Longitude")
+                    fun JSONObject.text(key: String): String? = optString(key).takeIf { it.isNotBlank() && it != "null" }
+
+                    val operator = poi.optJSONObject("OperatorInfo")?.text("Title")
+                    val connections = poi.optJSONArray("Connections")
+                    var maxPower = 0.0
+                    var plugs = 0
+                    for (c in 0 until (connections?.length() ?: 0)) {
+                        val conn = connections?.optJSONObject(c) ?: continue
+                        maxPower = maxOf(maxPower, conn.optDouble("PowerKW", 0.0).takeUnless { it.isNaN() } ?: 0.0)
+                        plugs += conn.optInt("Quantity", 1).coerceAtLeast(1)
+                    }
+                    val address = listOfNotNull(info.text("AddressLine1"), info.text("Town")).joinToString(", ")
+
+                    list.add(
+                        EvCharger(
+                            id = poi.optString("ID", "ocm_$i"),
+                            name = info.text("Title") ?: operator ?: "EV Charger",
+                            address = address,
+                            latitude = lat,
+                            longitude = lon,
+                            // 0 = unknown: shown as "?kW" and excluded from the low-SoC fast filter.
+                            maxPowerKw = maxPower.toInt(),
+                            plugCount = poi.optInt("NumberOfPoints", 0).takeIf { it > 0 } ?: plugs,
+                            network = operator,
                             distanceMiles = calculateDistanceMiles(userLat, userLon, lat, lon),
                         ),
                     )

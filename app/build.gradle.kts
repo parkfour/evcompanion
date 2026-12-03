@@ -31,18 +31,20 @@ android {
         applicationId = "com.parkfour.evcompanion"
         minSdk = 26
         targetSdk = 36
-        versionCode = 70
-        versionName = "0.20.0"
+        versionCode = 71
+        versionName = "0.20.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // NREL (developer.nlr.gov) key for nearby chargers: local.properties (gitignored) or the
-        // NREL_API_KEY env var in CI. Blank = charger lookup disabled, the app still builds.
+        // Nearby-charger keys: NREL (developer.nlr.gov) first, Open Charge Map as the fallback.
+        // From local.properties (gitignored) or the NREL_API_KEY / OCM_API_KEY env vars in CI. Blank = charger lookup disabled, the app still builds.
         val localProps = Properties().apply {
             rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
         }
         val nrelKey = localProps.getProperty("NREL_API_KEY") ?: System.getenv("NREL_API_KEY") ?: ""
         buildConfigField("String", "NREL_API_KEY", "\"$nrelKey\"")
+        val ocmKey = localProps.getProperty("OCM_API_KEY") ?: System.getenv("OCM_API_KEY") ?: ""
+        buildConfigField("String", "OCM_API_KEY", "\"$ocmKey\"")
     }
 
     signingConfigs {

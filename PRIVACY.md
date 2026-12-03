@@ -1,6 +1,6 @@
 # EV Companion Privacy Policy
 
-Effective date: November 2, 2026
+Effective date: December 2, 2026
 
 The published copy of this policy is at https://parkfour.com/apps/evcompanion/privacy.html.
 
@@ -9,7 +9,7 @@ what information the app handles, where it goes, and the choices you have.
 
 **The short version:** the app has no accounts, no ads, no analytics and no server of its own.
 Your vehicle data stays on your phone. The only data that leaves your phone is (1) your
-approximate location, sent to a public map service to find nearby EV chargers, and (2) a
+approximate location, sent to a public charging-station directory to find nearby EV chargers, and (2) a
 feedback or debug log, and only when you choose to send one.
 
 ## Information the app handles
@@ -25,11 +25,15 @@ identification number (VIN).
 ### Location
 With your permission, the app uses your device's location to show EV charging stations near
 you on the Android Auto screen. To do this, it sends your location (latitude and longitude)
-to the public **Overpass API** (overpass-api.de), a service that answers questions about
-**OpenStreetMap** map data, asking for charging stations within about 35 km. That service sees
-the location in the query and your device's IP address, as with any internet request. We do
-not receive or store your location. Overpass API is operated independently of us; see
-https://wiki.openstreetmap.org/wiki/Overpass_API for information about the service.
+to the U.S. Department of Energy's **Alternative Fuel Stations API** (developer.nlr.gov,
+operated by the National Laboratory of the Rockies, formerly NREL), asking for charging
+stations within about 25 miles (40 km). If that service has no stations for your area (for
+example outside the US and Canada) or can't be reached, the app sends the same request to
+**Open Charge Map** (api.openchargemap.io) instead. These services see the location in the
+query and your device's IP address, as with any internet request. We do not receive or store
+your location. Both services are operated independently of us; see
+https://afdc.energy.gov/data_download and https://openchargemap.org for information about
+them.
 
 If you tap a charger to navigate to it, the app passes that charger's location to the
 navigation app you use (for example Google Maps or Waze), which handles it under its own
@@ -58,6 +62,12 @@ phone's share sheet. Nothing is sent until you pick an app (for example, your em
 send it yourself. Feedback emails go to apps@parkfour.com. We use them only to diagnose
 problems and improve the app, and will delete them on request.
 
+### Other Park Four apps on your phone
+If you also install EV Route Planner (another Park Four app), the two apps can exchange data
+directly on your phone: EV Companion shares live vehicle data with it, and shows your planned
+trip (destination, distance, arrival time and expected battery level) from it. Only apps signed
+by Park Four can connect, and the data does not leave your phone through this link.
+
 ### Settings
 Your app settings (chosen vehicle preset, dashboard layout, last-used adapter) are stored only
 on your device.
@@ -84,7 +94,7 @@ from children.
 
 ## Security
 Data stored by the app is kept in its private storage, which other apps can't access.
-Connections to the Overpass API use HTTPS.
+Connections to the charging-station services use HTTPS.
 
 ## Changes to this policy
 If the app's data practices change, we will update this policy and its effective date above.
