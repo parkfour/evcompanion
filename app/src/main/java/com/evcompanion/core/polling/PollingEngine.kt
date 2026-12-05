@@ -562,7 +562,7 @@ class PollingEngine(
                 val cecKwh = findSnapshotValue(all, profile.roles.energyCharged)
                 val odoMiles = inMiles(findSnapshotEntry(all, profile.roles.odometer))
 
-                val eff = efficiencyTracker.update(speedMph, powerKw, cedKwh, cecKwh, odoMiles)
+                val eff = efficiencyTracker.update(speedMph, powerKw, cedKwh, cecKwh, odoMiles, updatedNow)
 
                 if (eff.tripAverageMiPerKwh != null) {
                     val dv = DecodedValue("Trip Efficiency", "TRIP AVG", PidCategory.CALCULATED, eff.tripAverageMiPerKwh, "mi/kWh", updatedNow)

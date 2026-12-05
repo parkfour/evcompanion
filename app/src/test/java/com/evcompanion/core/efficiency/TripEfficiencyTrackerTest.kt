@@ -87,4 +87,50 @@ class TripEfficiencyTrackerTest {
         assertEquals(6.0, snap.tripNetKwh!!, 0.001)
         assertEquals(20.0 / 6.0, snap.tripAverageMiPerKwh!!, 0.001)
     }
+
+    @Test
+    fun `speed fills in tenths between whole-mile odometer ticks`() {
+        val tracker = TripEfficiencyTracker()
+        var t = 0L
+        fun at(odo: Double, seconds: Int) = (1..seconds).map {
+            t += 1000L
+            tracker.update(36.0, 15.0, 100.0, 10.0, odo, t).tripDistanceMiles!!
+        }.last()
+        tracker.update(36.0, 15.0, 100.0, 10.0, 1000.0, t)
+
+        // 36 mph = 0.01 mi/s
+        assertEquals(0.3, at(1000.0, 30), 0.001)
+        // The first tick after 0.4 mi: the start was at x.6, so it counts only what was driven.
+        assertEquals(0.4, at(1001.0, 10), 0.001)
+        assertEquals(0.9, at(1001.0, 50), 0.001)
+        // The second tick resyncs to the odometer: 0.31 to the first tick + 1 mile.
+        assertEquals(1.31, at(1002.0, 1), 0.001)
+        assertEquals(1.81, at(1002.0, 50), 0.001)
+    }
+
+    @Test
+    fun `distance never goes backwards when speed ran ahead of a km odometer tick`() {
+        val tracker = TripEfficiencyTracker()
+        val km = 0.621371
+        tracker.update(36.0, 15.0, 100.0, 10.0, 1000 * km, 0L)
+        tracker.update(36.0, 15.0, 100.0, 10.0, 1000 * km, 1_000L) // seeds the clock
+        tracker.update(36.0, 15.0, 100.0, 10.0, 1001 * km, 2_000L) // first tick
+        // 70 s at 0.01 mi/s: 0.7 mi integrated, past the 0.62 mi the odometer will report.
+        val ahead = (3..72).map { tracker.update(36.0, 15.0, 100.0, 10.0, 1001 * km, it * 1_000L) }.last().tripDistanceMiles!!
+        val atTick = tracker.update(36.0, 15.0, 100.0, 10.0, 1002 * km, 73_000L).tripDistanceMiles!!
+        assertTrue(ahead > 0.01 + km)
+        assertEquals(ahead, atTick, 0.0)
+    }
+
+    @Test
+    fun `a polling stall is not integrated and the odometer catches up`() {
+        val tracker = TripEfficiencyTracker()
+        tracker.update(60.0, 15.0, 100.0, 10.0, 1000.0, 0L)
+        tracker.update(60.0, 15.0, 100.0, 10.0, 1000.0, 1_000L)
+        val afterStall = tracker.update(60.0, 15.0, 100.0, 10.0, 1000.0, 600_000L)
+        assertEquals(1.0 / 60.0, afterStall.tripDistanceMiles!!, 0.001)
+        val caughtUp = tracker.update(60.0, 15.0, 100.0, 10.0, 1010.0, 601_000L)
+        // The start fraction is unknown here, so the first tick counts the 9 whole miles surely driven.
+        assertEquals(9.0, caughtUp.tripDistanceMiles!!, 0.001)
+    }
 }

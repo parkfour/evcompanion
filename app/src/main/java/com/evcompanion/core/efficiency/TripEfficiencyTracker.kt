@@ -22,6 +22,14 @@ class TripEfficiencyTracker(
     private var smoothedInstantMiPerKwh: Double? = null
     private var lastCumChargedKwh: Double? = null
 
+    // Odometers report whole miles/km, so between ticks the distance is filled in from speed.
+    private var lastOdometerMiles: Double? = null
+    private var odometerTicks = 0
+    private var distanceAtLastTickMiles = 0.0
+    private var sinceTickMiles = 0.0
+    private var lastUpdateMs: Long? = null
+    private var lastTripDistanceMiles = 0.0
+
     // reset() comes from the Route Planner binder thread, update() from the poll loop.
     @Synchronized
     fun reset() {
@@ -30,6 +38,12 @@ class TripEfficiencyTracker(
         startCumChargedKwh = null
         smoothedInstantMiPerKwh = null
         lastCumChargedKwh = null
+        lastOdometerMiles = null
+        odometerTicks = 0
+        distanceAtLastTickMiles = 0.0
+        sinceTickMiles = 0.0
+        lastUpdateMs = null
+        lastTripDistanceMiles = 0.0
     }
 
     /**
@@ -40,6 +54,8 @@ class TripEfficiencyTracker(
      * @param cumDischargedKwh BMS Cumulative Energy Discharged in kWh.
      * @param cumChargedKwh BMS Cumulative Energy Charged in kWh.
      * @param odometerMiles Current odometer in miles.
+     * @param nowMs Sample time; with it, speed fills in the distance between whole-unit odometer
+     *   ticks. Without it the trip distance moves in odometer steps.
      */
     @Synchronized
     fun update(
@@ -48,6 +64,7 @@ class TripEfficiencyTracker(
         cumDischargedKwh: Double?,
         cumChargedKwh: Double?,
         odometerMiles: Double?,
+        nowMs: Long? = null,
     ): EfficiencySnapshot {
         // Initialize baseline cumulative counters on first receipt
         if (startCumDischargedKwh == null && cumDischargedKwh != null && cumDischargedKwh > 0.0) {
@@ -71,9 +88,7 @@ class TripEfficiencyTracker(
         }
 
         // 1. Calculate trip distance & energy
-        val tripDist = if (odometerMiles != null && startOdometerMiles != null) {
-            (odometerMiles - startOdometerMiles!!).coerceAtLeast(0.0)
-        } else null
+        val tripDist = tripDistance(speedMph, odometerMiles, nowMs)
 
         val deltaDischarge = if (cumDischargedKwh != null && startCumDischargedKwh != null) {
             (cumDischargedKwh - startCumDischargedKwh!!).coerceAtLeast(0.0)
@@ -123,5 +138,40 @@ class TripEfficiencyTracker(
             tripNetKwh = if (startCumDischargedKwh != null) netTripKwh else null,
             tripRegenKwh = if (startCumChargedKwh != null) deltaCharge else null,
         )
+    }
+
+    /**
+     * Odometer distance since the start, plus speed integrated since the last odometer tick.
+     * The first tick only counts what was driven since the start (the start was mid-unit), and
+     * the result never goes backwards when the integrated speed ran a little ahead of a tick.
+     */
+    private fun tripDistance(speedMph: Double?, odometerMiles: Double?, nowMs: Long?): Double? {
+        val prevMs = lastUpdateMs
+        lastUpdateMs = nowMs
+        if (nowMs != null && prevMs != null && speedMph != null && speedMph > 0.0) {
+            val dtMs = nowMs - prevMs
+            // A long gap is a polling stall, not driving we saw; the next tick catches it up.
+            if (dtMs in 1..MAX_INTEGRATION_GAP_MS) sinceTickMiles += speedMph * dtMs / 3_600_000.0
+        }
+        val start = startOdometerMiles ?: return null
+        val last = lastOdometerMiles ?: start
+        if (odometerMiles != null && odometerMiles > last) {
+            val step = odometerMiles - last
+            val integrated = nowMs != null && odometerTicks == 0 && sinceTickMiles > 0.0
+            // The start was less than a unit before the first tick, so at least step - 1 was driven
+            // even if a stall kept it out of the integral.
+            distanceAtLastTickMiles += if (integrated) sinceTickMiles.coerceIn(step - 1.0, step) else step
+            odometerTicks++
+            sinceTickMiles = 0.0
+        }
+        lastOdometerMiles = maxOf(last, odometerMiles ?: last)
+        // ponytail: capped at one mile between ticks; a km odometer ticks every 0.62 mi anyway.
+        val dist = distanceAtLastTickMiles + sinceTickMiles.coerceAtMost(1.0)
+        lastTripDistanceMiles = maxOf(lastTripDistanceMiles, dist)
+        return lastTripDistanceMiles
+    }
+
+    private companion object {
+        const val MAX_INTEGRATION_GAP_MS = 10_000L
     }
 }
