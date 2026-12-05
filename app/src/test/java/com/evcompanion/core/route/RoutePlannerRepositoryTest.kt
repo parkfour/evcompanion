@@ -219,4 +219,69 @@ class RoutePlannerRepositoryTest {
         assertNotNull(engine.values.value["Since Home Distance"])
         assertTrue(engine.sensorValues().isEmpty())
     }
+
+    private val ended = 1_000_000_000L
+    private fun arrived(version: Int = 2, active: Boolean = false) = RouteTripPacket(
+        timestampMs = ended + 5_000L, packetVersion = version, hasActiveTrip = active,
+        lastTripEndedEpochMs = ended, lastTripDestinationName = "Home",
+    )
+
+    @Test
+    fun `v2 packet without an active trip and a recent end is just arrived`() {
+        assertTrue(RoutePlannerRepository.hasRecentCompletedTrip(arrived(), ended + 60_000L))
+    }
+
+    @Test
+    fun `completed trip goes stale after the display window`() {
+        val limit = ended + RoutePlannerRepository.COMPLETED_TRIP_SHOW_MS
+        assertTrue(RoutePlannerRepository.hasRecentCompletedTrip(arrived(), limit))
+        assertFalse(RoutePlannerRepository.hasRecentCompletedTrip(arrived(), limit + 1))
+    }
+
+    @Test
+    fun `active trip hides the last completed trip`() {
+        assertFalse(RoutePlannerRepository.hasRecentCompletedTrip(arrived(active = true), ended + 60_000L))
+    }
+
+    @Test
+    fun `v1 packet never reads as a completed trip`() {
+        // A v1 planner writes no last-trip fields; whatever they read as, version 1 wins.
+        assertFalse(RoutePlannerRepository.hasRecentCompletedTrip(arrived(version = 1), ended + 60_000L))
+        assertFalse(RoutePlannerRepository.hasRecentCompletedTrip(RouteTripPacket(packetVersion = 1), ended))
+    }
+
+    @Test
+    fun `v2 packet with no completed trip is not arrived`() {
+        assertFalse(RoutePlannerRepository.hasRecentCompletedTrip(RouteTripPacket(timestampMs = ended), ended))
+        assertFalse(RoutePlannerRepository.hasRecentCompletedTrip(null, ended))
+    }
+
+    @Test
+    fun `active packet then inactive packet with a new end time is the arrival`() = runTest {
+        val (repo, engine) = createRepository(this, object : android.content.ContextWrapper(null) {})
+        val now = ended + 10_000L
+        repo.onPacketReceived(RouteTripPacket(timestampMs = ended - 5_000L, hasActiveTrip = true, distanceToDestinationMeters = 100.0))
+        assertFalse(RoutePlannerRepository.hasRecentCompletedTrip(repo.tripPacket.value, now))
+
+        repo.onPacketReceived(arrived())
+        assertTrue(RoutePlannerRepository.hasRecentCompletedTrip(repo.tripPacket.value, now))
+        assertNull("active-trip PIDs are dropped on arrival", engine.values.value["Distance to Destination"])
+    }
+
+    @Test
+    fun `trip start resets trip efficiency but a mid-trip rebind does not`() = runTest {
+        var resets = 0
+        val engine = PollingEngine(TestTransportFactory(FakeObdTransport()), this)
+        val repo = RoutePlannerRepository(object : android.content.ContextWrapper(null) {}, engine, this, autoStart = false) { resets++ }
+
+        repo.onPacketReceived(RouteTripPacket(timestampMs = 1L, hasActiveTrip = true))
+        assertEquals("first packet after binding may be a trip already under way", 0, resets)
+
+        repo.onPacketReceived(RouteTripPacket(timestampMs = 2L, hasActiveTrip = false))
+        assertEquals("arrival keeps the numbers for comparison", 0, resets)
+
+        repo.onPacketReceived(RouteTripPacket(timestampMs = 3L, hasActiveTrip = true))
+        repo.onPacketReceived(RouteTripPacket(timestampMs = 4L, hasActiveTrip = true))
+        assertEquals(1, resets)
+    }
 }

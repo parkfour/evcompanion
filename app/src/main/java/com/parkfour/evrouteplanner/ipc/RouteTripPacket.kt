@@ -42,8 +42,22 @@ data class RouteTripPacket(
     val rerouteProposedStopName: String = "",
     val rerouteProjectedArrivalSocPercent: Float = Float.NaN,
     val conditionsAhead: String = "",
+    // v2: the last completed trip (0 = none). The route planner ends a trip on arrival, so a
+    // packet with hasActiveTrip = false and a recent lastTripEndedEpochMs means "just arrived".
+    val lastTripEndedEpochMs: Long = 0L,
+    // Nullable only in EV Companion's copy (same wire format as the planner's String): reading a
+    // v1 parcel runs past its end, where readString() returns null and a non-null String would
+    // throw in the constructor, dropping every v1 packet.
+    val lastTripDestinationName: String? = "",
+    val lastTripDistanceMeters: Double = Double.NaN,
+    val lastTripDurationSeconds: Long = 0L,
+    val lastTripStartSocPercent: Float = Float.NaN,
+    val lastTripArrivalSocPercent: Float = Float.NaN,
+    val lastTripPlannedArrivalSocPercent: Float = Float.NaN,
+    val lastTripChargesCount: Int = 0,
+    val lastTripChargingSeconds: Long = 0L,
 ) : Parcelable {
     companion object {
-        const val CURRENT_VERSION = 1
+        const val CURRENT_VERSION = 2
     }
 }

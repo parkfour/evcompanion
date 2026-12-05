@@ -289,6 +289,9 @@ class PollingEngine(
         connectAsync(address)
     }
 
+    /** Restarts TRIP / TRIP AVG from the next readings (a Route Planner trip just started). */
+    fun resetTripEfficiency() = efficiencyTracker.reset()
+
     suspend fun disconnect() {
         connectJob?.cancelAndJoin()
         connectJob = null

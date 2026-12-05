@@ -34,6 +34,7 @@ class RoutePlannerRepository(
     private val pollingEngine: PollingEngine,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
     autoStart: Boolean = true,
+    private val onTripStarted: () -> Unit = pollingEngine::resetTripEfficiency,
 ) {
     companion object {
         private const val TAG = "RoutePlannerRepo"
@@ -57,7 +58,21 @@ class RoutePlannerRepository(
             ACTUAL_EFFICIENCY, SINCE_HOME_DISTANCE, SINCE_HOME_NET_ENERGY, SINCE_HOME_EFFICIENCY,
         )
 
+        /** How long after arrival the dashboard shows the completed route instead of trip stats. */
+        const val COMPLETED_TRIP_SHOW_MS = 3 * 60 * 60 * 1000L
+
         fun bindAction(pkg: String) = "$pkg.action.BIND_ROUTE_PLAN"
+
+        /**
+         * True when [packet] reports a route that ended within [COMPLETED_TRIP_SHOW_MS] of [nowMs]
+         * and no trip is active. v1 planners send no last-trip fields (they read as zeros), so a
+         * v1 packet is never "just arrived".
+         */
+        fun hasRecentCompletedTrip(packet: RouteTripPacket?, nowMs: Long): Boolean {
+            if (packet == null || packet.hasActiveTrip || packet.packetVersion < 2) return false
+            val ended = packet.lastTripEndedEpochMs
+            return ended > 0 && nowMs - ended in 0..COMPLETED_TRIP_SHOW_MS
+        }
     }
 
     private val _tripPacket = MutableStateFlow<RouteTripPacket?>(null)
@@ -74,6 +89,12 @@ class RoutePlannerRepository(
     private var stalenessMonitorJob: Job? = null
 
     internal fun onPacketReceived(packet: RouteTripPacket) {
+        // Only a seen idle -> active change is a trip start; a first packet after a (re)bind or a
+        // stale drop may be a trip already under way, which must keep its TRIP numbers.
+        if (packet.hasActiveTrip && _tripPacket.value?.hasActiveTrip == false) {
+            DebugFileLogger.i(TAG, "Route Planner trip started; resetting trip efficiency")
+            onTripStarted()
+        }
         _tripPacket.value = packet
         pollingEngine.setExternalValues(SOURCE, engineValues(packet))
     }

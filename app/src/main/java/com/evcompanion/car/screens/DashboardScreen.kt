@@ -34,6 +34,7 @@ import com.evcompanion.car.screens.dashboard.GaugeDrawing
 import com.evcompanion.car.screens.dashboard.GraphHistoryTracker
 import com.evcompanion.car.screens.dashboard.LineChartDrawing
 import com.evcompanion.car.screens.dashboard.MotorDriveTypeTracker
+import com.evcompanion.core.route.RoutePlannerRepository
 import com.evcompanion.core.dashboard.DashboardConfig
 import com.evcompanion.core.dashboard.ColorRules
 import com.evcompanion.core.debug.DebugFileLogger
@@ -668,6 +669,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             tile.id == "route_planner" -> {
                 val packet = routeTripPacket
                 if (packet?.hasActiveTrip == true) packet.destinationName.ifEmpty { tile.label }
+                else if (RoutePlannerRepository.hasRecentCompletedTrip(packet, System.currentTimeMillis())) "Route complete"
                 else packet?.tripStatsTitle?.takeIf { it.isNotBlank() } ?: tile.label
             }
             else -> tile.label
@@ -682,6 +684,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     if (!packet.projectedArrivalSocPercent.isNaN()) {
                         "$distStr · arrive ~${packet.projectedArrivalSocPercent.toInt()}%"
                     } else distStr
+                } else if (packet != null && RoutePlannerRepository.hasRecentCompletedTrip(packet, System.currentTimeMillis())) {
+                    completedTripLines(packet).first()
                 } else if (packet != null && !packet.tripStatsDistanceKm.isNaN() && packet.tripStatsDistanceKm > 0) {
                     val (d, u) = Units.convert(packet.tripStatsDistanceKm, "km", unitPrefs)
                     "${String.format(Locale.US, "%.1f", d)} $u · ${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh"
@@ -1173,7 +1177,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         GaugeDrawing.drawCard(canvas, inner, cardColor, theme = activeTheme)
         when {
             tile.id == "diagnostics" -> drawDiagnosticsHero(canvas, inner, tile)
-            tile.id == "route_planner" -> drawRoutePlannerHero(canvas, inner, tile)
+            tile.id == "route_planner" -> drawTileContent(canvas, inner, tile, big = true)
             isSocHeroTile(tile) -> drawSocChargersHero(canvas, inner, tile)
             tile.id == "motor_rpm" && tile.values.size > 2 -> drawMotorsPedalHero(canvas, inner, tile)
             tile.hero.type == HeroType.GRAPH -> drawGraphHero(canvas, inner, tile)
@@ -1311,7 +1315,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             return
         }
         if (tile.id == "route_planner") {
-            if (big) {
+            val packet = routeTripPacket
+            if (packet != null && RoutePlannerRepository.hasRecentCompletedTrip(packet, System.currentTimeMillis())) {
+                drawCompletedTrip(canvas, rect, packet, big)
+            } else if (big) {
                 drawRoutePlannerHero(canvas, rect, tile)
             } else {
                 drawRoutePlannerSecondary(canvas, rect, tile)
@@ -1320,7 +1327,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
         if (tile.id == "efficiency" && !big) {
             val packet = routeTripPacket
-            if (packet != null && !packet.expectedEfficiencyWhPerKm.isNaN()) {
+            if (packet?.hasActiveTrip == true && !packet.expectedEfficiencyWhPerKm.isNaN()) {
                 drawEfficiencyTileWithPlan(canvas, rect, tile, packet)
                 return
             }
@@ -1640,6 +1647,62 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                 canvas, cx, cy, size, caption, value,
                 maxWidth = maxW, theme = activeTheme, valueColor = color,
             )
+        }
+    }
+
+    /** Destination, then distance · duration, battery start → arrival (vs plan), charging. */
+    private fun completedTripLines(packet: com.parkfour.evrouteplanner.ipc.RouteTripPacket): List<String> {
+        val dest = packet.lastTripDestinationName?.ifBlank { null } ?: "Destination"
+        val dist = packet.lastTripDistanceMeters.takeUnless { it.isNaN() }?.let {
+            val (d, u) = Units.convert(it / 1000.0, "km", unitPrefs)
+            "${d.roundToInt()} $u"
+        }
+        val secs = packet.lastTripDurationSeconds
+        val duration = if (secs > 0) String.format(Locale.US, "%dh %02dm", secs / 3600, secs / 60 % 60) else null
+        fun pct(v: Float) = if (v.isNaN()) "?" else "${v.roundToInt()}%"
+        val battery = if (packet.lastTripStartSocPercent.isNaN() && packet.lastTripArrivalSocPercent.isNaN()) null else buildString {
+            append("Battery ${pct(packet.lastTripStartSocPercent)} → ${pct(packet.lastTripArrivalSocPercent)}")
+            if (!packet.lastTripPlannedArrivalSocPercent.isNaN()) append(" · plan ${pct(packet.lastTripPlannedArrivalSocPercent)}")
+        }
+        val charging = when (val n = packet.lastTripChargesCount) {
+            0 -> "No charging stops"
+            else -> "$n charge${if (n == 1) "" else "s"} · ${packet.lastTripChargingSeconds / 60}m charging"
+        }
+        return listOfNotNull(dest, listOfNotNull(dist, duration).joinToString(" · ").ifEmpty { null }, battery, charging)
+    }
+
+    /** The route-planner tile/hero after the planner ended a trip on arrival. */
+    private fun drawCompletedTrip(canvas: Canvas, rect: Rect, packet: com.parkfour.evrouteplanner.ipc.RouteTripPacket, big: Boolean) {
+        val w = rect.width().toFloat()
+        val h = rect.height().toFloat()
+        val pad = w * (if (big) 0.05f else 0.07f)
+        val textW = w - 2 * pad
+        val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = activeTheme.headingColor
+            textSize = if (big) (h * 0.065f).coerceIn(14f, 26f) else (h * 0.13f).coerceAtMost(w * 0.08f)
+            typeface = activeTheme.labelTypeface
+        }
+        canvas.drawText("ROUTE COMPLETE", rect.left + pad, rect.top + headingPaint.textSize * 1.4f, headingPaint)
+        var y = rect.top + headingPaint.textSize * 2f
+
+        val lines = completedTripLines(packet)
+        val destPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = activeTheme.textPrimaryColor
+            textSize = if (big) (h * 0.09f).coerceIn(18f, 34f) else (h * 0.12f).coerceIn(13f, 24f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        canvas.drawText(ellipsize(destPaint, lines.first(), textW), rect.left + pad, y + destPaint.textSize, destPaint)
+        y += destPaint.textSize * 1.35f
+
+        val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = activeTheme.textSecondaryColor
+            textSize = if (big) (h * 0.065f).coerceIn(13f, 24f) else (h * 0.09f).coerceIn(11f, 18f)
+            typeface = activeTheme.labelTypeface
+        }
+        for (line in lines.drop(1)) {
+            if (y + detailPaint.textSize > rect.bottom) break
+            canvas.drawText(ellipsize(detailPaint, line, textW), rect.left + pad, y + detailPaint.textSize, detailPaint)
+            y += detailPaint.textSize * 1.3f
         }
     }
 

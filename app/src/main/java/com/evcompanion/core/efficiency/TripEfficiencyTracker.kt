@@ -22,6 +22,8 @@ class TripEfficiencyTracker(
     private var smoothedInstantMiPerKwh: Double? = null
     private var lastCumChargedKwh: Double? = null
 
+    // reset() comes from the Route Planner binder thread, update() from the poll loop.
+    @Synchronized
     fun reset() {
         startOdometerMiles = null
         startCumDischargedKwh = null
@@ -39,6 +41,7 @@ class TripEfficiencyTracker(
      * @param cumChargedKwh BMS Cumulative Energy Charged in kWh.
      * @param odometerMiles Current odometer in miles.
      */
+    @Synchronized
     fun update(
         speedMph: Double?,
         batteryPowerKw: Double?,
