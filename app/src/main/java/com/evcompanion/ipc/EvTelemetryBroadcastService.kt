@@ -1,7 +1,17 @@
 package com.evcompanion.ipc
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Intent
+import androidx.car.app.notification.CarAppExtender
+import androidx.car.app.notification.CarNotificationManager
+import androidx.car.app.notification.CarPendingIntent
+import androidx.core.app.NotificationCompat
+import com.evcompanion.R
+import com.evcompanion.car.EvCompanionCarAppService
 import android.os.IBinder
 import android.os.RemoteCallbackList
 import android.os.RemoteException
@@ -64,6 +74,46 @@ class EvTelemetryBroadcastService : Service() {
         }
 
         override fun getLatestTelemetry(): EvTelemetryPacket = snapshot()
+
+        override fun requestOpenDashboard() = postOpenDashboardAlert()
+    }
+
+    /**
+     * The planner's "EV Companion" button: a heads-up on the car screen whose tap opens our car
+     * app (a car app may open itself from a CarPendingIntent, not another app). Thread-safe.
+     */
+    private fun postOpenDashboardAlert() {
+        val manager = CarNotificationManager.from(this)
+        if (!manager.areNotificationsEnabled()) {
+            DebugFileLogger.w(TAG, "requestOpenDashboard: notifications are off; can't post the car alert")
+            return
+        }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(ALERT_CHANNEL_ID, "In-car shortcuts", NotificationManager.IMPORTANCE_HIGH)
+        )
+        val open = CarPendingIntent.getCarApp(
+            this, 0,
+            Intent(Intent.ACTION_VIEW).setComponent(ComponentName(this, EvCompanionCarAppService::class.java)),
+            PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val title = "Back to EV Companion"
+        val text = "Tap for the dashboard."
+        val car = CarAppExtender.Builder()
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_dashboard_switch)
+            .setImportance(NotificationManager.IMPORTANCE_HIGH)
+            .setContentIntent(open)
+            .build()
+        val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_dashboard_switch)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .extend(car)
+        manager.notify(OPEN_DASHBOARD_NOTIFICATION_ID, notification)
+        DebugFileLogger.i(TAG, "requestOpenDashboard: car alert posted")
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -182,6 +232,8 @@ class EvTelemetryBroadcastService : Service() {
 
     companion object {
         private const val TAG = "EvTelemetryIpc"
+        private const val ALERT_CHANNEL_ID = "car_shortcuts"
+        private const val OPEN_DASHBOARD_NOTIFICATION_ID = 3001
         private const val KEY_PRESET = "presetId"
 
         /** Push cadence; keep within 2000-5000 ms (0.2-0.5 Hz), the contract subscribers expect. */

@@ -59,5 +59,11 @@ data class RouteTripPacket(
 ) : Parcelable {
     companion object {
         const val CURRENT_VERSION = 2
+
+        /**
+         * Activity action (planner 0.5.0+, no extras): opens EV Route Planner on the Trip HUD
+         * during a trip, or on the planner when there's no trip (or it has arrived).
+         */
+        const val ACTION_OPEN_TRIP = "com.parkfour.evrouteplanner.action.OPEN_TRIP"
     }
 }

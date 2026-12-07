@@ -36,6 +36,10 @@ trusting any field from the version-2 block. Bump `CURRENT_VERSION` with each ap
 - Streaming runs only while at least one callback is registered. Meanwhile the service asks the
   polling engine for the PIDs it needs every 2 s (medium tier), so the packet fills in even when
   no dashboard page shows them. With no subscribers it does nothing.
+- `requestOpenDashboard()` (oneway, appended in 0.22.0): posts a "Back to EV Companion" heads-up
+  on the car screen; tapping it opens EV Companion's car app. For a "back to the dashboard"
+  button in another car app - Android Auto won't let one car app start another. Older EV
+  Companions ignore the call; nothing shows if EV Companion's notifications are off.
 
 ## Packet fields and their gotchas
 

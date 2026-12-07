@@ -303,6 +303,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     handleDiagnosticsHeroClick()
                     return
                 }
+                if (heroTile.id == "route_planner" && routeTripPacket?.hasActiveTrip != true) {
+                    openPlannerTrip()
+                    return
+                }
                 if (isSocHeroTile(heroTile)) {
                     if (handleSocHeroClick(x.toInt(), y.toInt())) {
                         return
@@ -344,6 +348,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             val navHit = nearestChargerNavHit
             if (tiles[order[slot + 1]].id == "nearby_chargers" && navHit != null && navHit.first.contains(x.toInt(), y.toInt())) {
                 navigateToCharger(navHit.second)
+                return
+            }
+            if (tiles[order[slot + 1]].id == "route_planner" && routeTripPacket?.hasActiveTrip != true) {
+                openPlannerTrip()
                 return
             }
             DebugFileLogger.i(TAG, "onClick -> promoteAt(slot=$slot)")
@@ -669,7 +677,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             tile.id == "route_planner" -> {
                 val packet = routeTripPacket
                 if (packet?.hasActiveTrip == true) packet.destinationName.ifEmpty { tile.label }
-                else if (RoutePlannerRepository.hasRecentCompletedTrip(packet, System.currentTimeMillis())) "Route complete"
+                else if (RoutePlannerRepository.hasRecentCompletedTrip(packet, System.currentTimeMillis())) "Arrived"
                 else packet?.tripStatsTitle?.takeIf { it.isNotBlank() } ?: tile.label
             }
             else -> tile.label
@@ -685,7 +693,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                         "$distStr · arrive ~${packet.projectedArrivalSocPercent.toInt()}%"
                     } else distStr
                 } else if (packet != null && RoutePlannerRepository.hasRecentCompletedTrip(packet, System.currentTimeMillis())) {
-                    completedTripLines(packet).first()
+                    arrivedSummary(packet)
                 } else if (packet != null && !packet.tripStatsDistanceKm.isNaN() && packet.tripStatsDistanceKm > 0) {
                     val (d, u) = Units.convert(packet.tripStatsDistanceKm, "km", unitPrefs)
                     "${String.format(Locale.US, "%.1f", d)} $u · ${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh"
@@ -741,6 +749,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                 }
                 if (label != null) actions += action(label) { handleDiagnosticsHeroClick(); invalidate() }
             }
+            tile.id == "route_planner" && routeTripPacket?.hasActiveTrip == true ->
+                actions += action("Next leg") { openPlannerTrip() }
             isSocHeroTile(tile) -> {
                 val nearest = EvChargerRepository.filterChargers(
                     chargersForThisCar(), findValue(latestValues, SOC_PID_NAMES)?.value,
@@ -1671,6 +1681,14 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         return listOfNotNull(dest, listOfNotNull(dist, duration).joinToString(" · ").ifEmpty { null }, battery, charging)
     }
 
+    /** Card line after arrival: destination, then arrival SoC vs the plan's. */
+    private fun arrivedSummary(packet: com.parkfour.evrouteplanner.ipc.RouteTripPacket): String {
+        val dest = packet.lastTripDestinationName?.ifBlank { null } ?: "Destination"
+        val arrive = packet.lastTripArrivalSocPercent.takeUnless { it.isNaN() } ?: return dest
+        val plan = packet.lastTripPlannedArrivalSocPercent
+        return "$dest · ${arrive.roundToInt()}%" + if (plan.isNaN()) "" else " (plan ${plan.roundToInt()}%)"
+    }
+
     /** The route-planner tile/hero after the planner ended a trip on arrival. */
     private fun drawCompletedTrip(canvas: Canvas, rect: Rect, packet: com.parkfour.evrouteplanner.ipc.RouteTripPacket, big: Boolean) {
         val w = rect.width().toFloat()
@@ -1682,7 +1700,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             textSize = if (big) (h * 0.065f).coerceIn(14f, 26f) else (h * 0.13f).coerceAtMost(w * 0.08f)
             typeface = activeTheme.labelTypeface
         }
-        canvas.drawText("ROUTE COMPLETE", rect.left + pad, rect.top + headingPaint.textSize * 1.4f, headingPaint)
+        canvas.drawText("ARRIVED", rect.left + pad, rect.top + headingPaint.textSize * 1.4f, headingPaint)
         var y = rect.top + headingPaint.textSize * 2f
 
         val lines = completedTripLines(packet)
@@ -2193,6 +2211,16 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
 
         navigateToCharger(hit.second)
         return true
+    }
+
+    /**
+     * Has the planner post its in-car alert; tapping that opens the planner's car app (trip view
+     * during a trip, "Where to?" otherwise). startCarApp can't do it: Android Auto rejects an
+     * explicit component for another app ("Explicitly starting a separate app is not supported").
+     */
+    private fun openPlannerTrip() {
+        val sent = container.routePlannerRepository.requestOpenTrip()
+        DebugFileLogger.i(TAG, "openPlannerTrip -> requestOpenTrip sent=$sent")
     }
 
     private fun navigateToCharger(charger: EvCharger) {

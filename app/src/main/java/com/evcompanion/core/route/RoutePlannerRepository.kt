@@ -201,6 +201,18 @@ class RoutePlannerRepository(
         unbindSafe()
     }
 
+    /** Asks the bound planner to post its in-car "open trip" alert; false if none is bound. */
+    fun requestOpenTrip(): Boolean {
+        val service = tripService ?: return false
+        return try {
+            service.requestOpenTrip()
+            true
+        } catch (e: RemoteException) {
+            DebugFileLogger.w(TAG, "requestOpenTrip failed: ${e.message}")
+            false
+        }
+    }
+
     private fun handleBindingLost() {
         unbindSafe()
         scheduleReconnect()
