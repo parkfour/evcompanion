@@ -35,6 +35,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val activePresetId: StateFlow<String?> = container.presetRepository.activePresetId
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val connectionState: StateFlow<ObdConnectionState> = container.pollingEngine.connectionState
+    /** False until an adapter has connected once (fresh install) - the Connect tab then says "Unknown", not "Disconnected". */
+    val hasKnownAdapter: StateFlow<Boolean> = container.lastObdDeviceRepository.lastDeviceAddress
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val values: StateFlow<Map<String, DecodedValue>> = container.pollingEngine.values
 
     private val _bondedDevices = MutableStateFlow<List<BondedDevice>>(emptyList())
