@@ -81,6 +81,18 @@ class EvTelemetryPacketTest {
     }
 
     @Test
+    fun `version 3 fields - requested charge current and power`() {
+        val rows3 = rows + listOf("000_Requested Charge Current", "000_Requested Charge Power")
+        val v = values + mapOf(dv("000_Requested Charge Current", 250.0, "A"), dv("000_Requested Charge Power", 175.6, "kW"))
+        val p = EvTelemetryBroadcastService.buildTelemetryPacket(v, rows3, "x", VehicleProfile(), true, true, now)
+
+        assertEquals(3, p.packetVersion)
+        assertEquals(250f, p.requestedChargeCurrentA)
+        assertEquals(175.6f, p.requestedChargePowerKw, 0.001f)
+        assertTrue(build().requestedChargeCurrentA.isNaN()) // preset without the PID
+    }
+
+    @Test
     fun `stale or disconnected data is not obdConnected`() {
         assertFalse(build(connected = false).obdConnected)
         assertFalse(build(v = mapOf(dv("000_State of Charge Display", 60.0, age = 20_000))).obdConnected)

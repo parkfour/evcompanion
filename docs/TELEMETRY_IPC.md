@@ -23,8 +23,8 @@ they need the new `EvTelemetryPacket.kt` to see new fields.
 
 **Mixed versions:** a subscriber built with a newer `EvTelemetryPacket.kt` than the installed EV
 Companion reads every field the older app didn't write as **0** (Android's past-the-end parcel
-read), not NaN or the Kotlin default. Check `packetVersion` (0 = pre-0.18, 2 = 0.18+) before
-trusting any field from the version-2 block. Bump `CURRENT_VERSION` with each appended block.
+read), not NaN or the Kotlin default. Check `packetVersion` (0 = pre-0.18, 2 = 0.18+, 3 = 0.99+) before
+trusting any field from the version-2 or version-3 blocks. Bump `CURRENT_VERSION` with each appended block.
 
 ## Service behaviour
 
@@ -64,7 +64,7 @@ trusting any field from the version-2 block. Bump `CURRENT_VERSION` with each ap
 
 | Field | Source / meaning |
 |---|---|
-| `packetVersion` | `CURRENT_VERSION` (2). Reads as 0 from an older EV Companion |
+| `packetVersion` | `CURRENT_VERSION` (3 since 0.99). Reads as 0 from an older EV Companion |
 | `vehicleSpeedKph` | Car speed PID (role `speed`), converted to km/h from mph when the PID is in mph |
 | `odometerKm` | Car odometer (role `odometer`), converted to km - diff two packets for distance |
 | `packMaxTempCelsius` | Hottest HV module (`Battery Max Temperature`) - high = DC charging will throttle |
@@ -75,6 +75,13 @@ trusting any field from the version-2 block. Bump `CURRENT_VERSION` with each ap
 | `chargePort` | `CHARGE_PORT_UNKNOWN` (-1: preset has no plug PIDs - Ford, VW, generic), `NONE` (0), `AC` (1), `DC` (2). From `Normal`/`Rapid Charge Port` |
 | `cabinHeaterPowerKw` | PTC cabin heater draw (`PTC Cabin Heater Power`) - only the ID.4 preset has it so far |
 | `sensorValues` / `sensorUnits` | Bluetooth sensors the user added in EV Companion, keyed by value name (`BM6 Voltage`, `Ruuvi Pressure`, `BTHome Temperature`...), units alongside. Empty if none |
+
+### Version 3 fields (EV Companion 0.99+, check `packetVersion >= 3`)
+
+| Field | Meaning |
+|---|---|
+| `requestedChargeCurrentA` | Current the BMS is asking the charger for, A (`Requested Charge Current`). NaN if the preset doesn't read it |
+| `requestedChargePowerKw` | That current x pack voltage, kW (`Requested Charge Power`) - rises at constant current as the pack voltage climbs. Compare with `inputPowerKw` (what actually flows) |
 
 - **Held charge values:** `socPercent`, `remainingEnergyKwh`, `stateOfHealthPercent`, the two
   cumulative counters and `odometerKm` hold their last value read while `obdConnected` was true.

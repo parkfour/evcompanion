@@ -77,6 +77,8 @@ object VehicleProfileParser {
             acChargePort = names("acChargePort", d.acChargePort),
             dcChargePort = names("dcChargePort", d.dcChargePort),
             cabinHeaterPower = names("cabinHeaterPower", d.cabinHeaterPower),
+            requestedChargeCurrent = names("requestedChargeCurrent", d.requestedChargeCurrent),
+            requestedChargePower = names("requestedChargePower", d.requestedChargePower),
         )
     }
 

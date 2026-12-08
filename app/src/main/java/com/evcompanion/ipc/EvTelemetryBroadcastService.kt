@@ -247,7 +247,7 @@ class EvTelemetryBroadcastService : Service() {
         private fun VehicleProfile.Roles.allCandidateLists(): List<List<String>> =
             listOf(speed, odometer, packPower, packCurrent, energyDischarged, energyCharged, soc, packMinTemp,
                 ambientTemp, cabinTemp, cabinHumidity, packMaxTemp, packVoltage, stateOfHealth, remainingEnergy,
-                maxChargePower, acChargePort, dcChargePort, cabinHeaterPower) +
+                maxChargePower, acChargePort, dcChargePort, cabinHeaterPower, requestedChargeCurrent, requestedChargePower) +
                 motorSpeeds.map { listOf(it) }
 
         /** Same lookup the engine and dashboard use: exact name first, then substring, per candidate in order. */
@@ -299,6 +299,8 @@ class EvTelemetryBroadcastService : Service() {
                 maxChargePowerKw = read(profile.roles.maxChargePower).f(),
                 chargePort = chargePort(read(profile.roles.acChargePort), read(profile.roles.dcChargePort)),
                 cabinHeaterPowerKw = read(profile.roles.cabinHeaterPower).f(),
+                requestedChargeCurrentA = read(profile.roles.requestedChargeCurrent).f(),
+                requestedChargePowerKw = read(profile.roles.requestedChargePower).f(),
                 sensorValues = sensorValues.mapValues { it.value.value.toFloat() },
                 sensorUnits = sensorValues.mapValues { it.value.unit },
             )

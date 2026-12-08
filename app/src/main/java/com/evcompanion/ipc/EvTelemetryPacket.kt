@@ -71,9 +71,19 @@ data class EvTelemetryPacket(
      */
     val sensorValues: Map<String, Float> = emptyMap(),
     val sensorUnits: Map<String, String> = emptyMap(),
+
+    // ---- Version 3 (EV Companion 0.99). Appended - treat as missing unless packetVersion >= 3. ----
+
+    /** Current the BMS is asking the charger for right now, A. NaN when the preset doesn't read it. */
+    val requestedChargeCurrentA: Float = Float.NaN,
+    /**
+     * [requestedChargeCurrentA] x pack voltage, kW - what the car asks for, vs [inputPowerKw] it gets.
+     * Rises through a session at constant current because the pack voltage climbs with SOC.
+     */
+    val requestedChargePowerKw: Float = Float.NaN,
 ) : Parcelable {
     companion object {
-        const val CURRENT_VERSION = 2
+        const val CURRENT_VERSION = 3
         const val CHARGE_PORT_UNKNOWN = -1
         const val CHARGE_PORT_NONE = 0
         const val CHARGE_PORT_AC = 1

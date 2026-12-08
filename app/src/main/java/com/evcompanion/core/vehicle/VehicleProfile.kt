@@ -83,6 +83,9 @@ data class VehicleProfile(
         val acChargePort: List<String> = listOf("Normal Charge Port"),
         val dcChargePort: List<String> = listOf("Rapid Charge Port"),
         val cabinHeaterPower: List<String> = listOf("PTC Cabin Heater Power"),
+        /** What the BMS asks the charger for: amps, and amps x pack voltage in kW. */
+        val requestedChargeCurrent: List<String> = listOf("Requested Charge Current"),
+        val requestedChargePower: List<String> = listOf("Requested Charge Power"),
     )
 
     data class ChargingDetection(
