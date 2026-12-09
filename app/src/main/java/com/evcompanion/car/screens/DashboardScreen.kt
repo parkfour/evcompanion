@@ -365,9 +365,11 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
 
         override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
-            titleHideJob?.cancel()
-            titleAnimJob?.cancel()
-            surface = null
+            // Deliberately keeps `surface`: at startup the host can deliver a new surface before
+            // destroying the old one, and each IPC delivery is a new Surface object, so a late
+            // destroy can't be told apart from the current one - nulling here froze the dashboard
+            // for good. redraw() skips an invalid surface, and the next onSurfaceAvailable replaces it.
+            DebugFileLogger.i(TAG, "onSurfaceDestroyed stillValid=${surface?.isValid}")
         }
     }
 
@@ -774,6 +776,11 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private fun cyclePage() {
         val pageCount = config?.pages?.size ?: return
         if (pageCount == 0) return
+        // The host-drawn hero card follows a page switch even when the surface doesn't - this line
+        // in a shared debug log says which part of the surface path is stuck.
+        val s = surface
+        DebugFileLogger.i(TAG, "cyclePage isStarted=$isStarted surface=${s != null} valid=${s?.isValid} " +
+            "lockFailuresInARow=$lockFailuresInARow framesPosted=$framesPosted")
         showPage((page + 1) % pageCount)
     }
 
@@ -914,6 +921,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     }
 
     private var lockFailuresInARow = 0
+    private var framesPosted = 0L
 
     private fun redraw() {
         if (!isStarted) return
@@ -926,7 +934,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             // deliver the same surface twice in a row (MapWithContentTemplate does) and the first
             // lock right after the second delivery can fail once; dropping the surface here used
             // to freeze the dashboard on its first frame for good.
-            if (lockFailuresInARow++ == 0) DebugFileLogger.w(TAG, "lockCanvas failed (will retry): $e")
+            // Logged at 1, 10, 100... so a surface that never recovers still shows up in the log.
+            val n = ++lockFailuresInARow
+            if (n.toString().trimEnd('0') == "1") DebugFileLogger.w(TAG, "lockCanvas failed x$n: $e")
             null
         } ?: return
         try {
@@ -947,6 +957,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             // lockCanvas and here - losing this one frame is harmless, crashing isn't.
             try {
                 s.unlockCanvasAndPost(canvas)
+                framesPosted++
             } catch (e: Exception) {
                 // Ignored - surface already gone.
             }
