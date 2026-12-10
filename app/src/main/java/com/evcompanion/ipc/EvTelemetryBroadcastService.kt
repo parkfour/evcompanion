@@ -20,6 +20,7 @@ import com.evcompanion.car.screens.dashboard.ChargingDetector
 import com.evcompanion.core.debug.DebugFileLogger
 import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.polling.DecodedValue
+import com.evcompanion.core.polling.PollingEngine
 import com.evcompanion.core.vehicle.VehicleProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -179,40 +180,8 @@ class EvTelemetryBroadcastService : Service() {
         )
     }
 
-    // Persisted so a restarted process (killed overnight) still reports the last known charge.
-    private val prefs by lazy { getSharedPreferences("telemetry_charge_hold", MODE_PRIVATE) }
-    private var chargeHold: ChargeHold? = null
-
-    @Synchronized
-    private fun holdCharge(packet: EvTelemetryPacket): EvTelemetryPacket {
-        val before = chargeHold ?: ChargeHold(
-            prefs.getString(KEY_PRESET, "").orEmpty(),
-            prefs.all.filterKeys { it != KEY_PRESET }.mapNotNull { (k, v) -> (v as? Long)?.let { k to Double.fromBits(it) } }.toMap(),
-        )
-        val (out, after) = before.apply(packet)
-        chargeHold = after
-        if (after.values != before.values || after.presetId != before.presetId) {
-            prefs.edit().clear().putString(KEY_PRESET, after.presetId)
-                .apply { after.values.forEach { (k, v) -> putLong(k, v.toRawBits()) } }.apply()
-        }
-        return out
-    }
-
-    private fun snapshot(): EvTelemetryPacket = holdCharge(liveSnapshot())
-
-    private fun liveSnapshot(): EvTelemetryPacket {
-        val preset = engine.activePresetState.value
-        return buildTelemetryPacket(
-            values = engine.values.value,
-            rowNames = preset?.rows?.map { it.name }.orEmpty(),
-            presetId = preset?.id.orEmpty(),
-            profile = engine.vehicleProfile.value,
-            adapterConnected = engine.connectionState.value is ObdConnectionState.Connected,
-            isCharging = chargingDetector.isCharging,
-            nowMillis = System.currentTimeMillis(),
-            sensorValues = engine.sensorValues(),
-        )
-    }
+    private fun snapshot(): EvTelemetryPacket =
+        (application as App).container.chargeHoldStore.apply(livePacket(engine, chargingDetector.isCharging))
 
     private fun broadcast(packet: EvTelemetryPacket) {
         val count = callbacks.beginBroadcast()
@@ -234,7 +203,6 @@ class EvTelemetryBroadcastService : Service() {
         private const val TAG = "EvTelemetryIpc"
         private const val ALERT_CHANNEL_ID = "car_shortcuts"
         private const val OPEN_DASHBOARD_NOTIFICATION_ID = 3001
-        private const val KEY_PRESET = "presetId"
 
         /** Push cadence; keep within 2000-5000 ms (0.2-0.5 Hz), the contract subscribers expect. */
         const val BROADCAST_INTERVAL_MS = 3000L
@@ -258,6 +226,21 @@ class EvTelemetryBroadcastService : Service() {
         /** mi/kWh (what the engine computes) to Wh/km; 0 or negative (stopped / regen marker) is NaN. */
         private fun whPerKm(miPerKwh: Double?): Float =
             if (miPerKwh != null && miPerKwh > 0.0) (1000.0 / (miPerKwh * KM_PER_MILE)).toFloat() else Float.NaN
+
+        /** The packet as the engine has it right now, before [ChargeHoldStore] fills in held values. */
+        internal fun livePacket(engine: PollingEngine, isCharging: Boolean): EvTelemetryPacket {
+            val preset = engine.activePresetState.value
+            return buildTelemetryPacket(
+                values = engine.values.value,
+                rowNames = preset?.rows?.map { it.name }.orEmpty(),
+                presetId = preset?.id.orEmpty(),
+                profile = engine.vehicleProfile.value,
+                adapterConnected = engine.connectionState.value is ObdConnectionState.Connected,
+                isCharging = isCharging,
+                nowMillis = System.currentTimeMillis(),
+                sensorValues = engine.sensorValues(),
+            )
+        }
 
         internal fun buildTelemetryPacket(
             values: Map<String, DecodedValue>,

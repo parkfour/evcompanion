@@ -56,3 +56,35 @@ internal data class ChargeHold(
         }
     }
 }
+
+/**
+ * The one process-wide [ChargeHold], persisted so a restarted process (killed overnight) still
+ * reports the last known charge. AppContainer feeds it on a timer whether or not anyone is
+ * subscribed, so a drive taken with the planner closed still updates it; the telemetry service
+ * reads through it.
+ */
+internal class ChargeHoldStore(context: android.content.Context) {
+    private val prefs = context.getSharedPreferences("telemetry_charge_hold", android.content.Context.MODE_PRIVATE)
+    private var hold: ChargeHold? = null
+
+    @Synchronized
+    fun apply(packet: EvTelemetryPacket): EvTelemetryPacket {
+        // No preset yet (process just started): a blank id would read as "another car" and wipe the hold.
+        if (packet.vehicleProfileId.isBlank()) return packet
+        val before = hold ?: ChargeHold(
+            prefs.getString(KEY_PRESET, "").orEmpty(),
+            prefs.all.filterKeys { it != KEY_PRESET }.mapNotNull { (k, v) -> (v as? Long)?.let { k to Double.fromBits(it) } }.toMap(),
+        )
+        val (out, after) = before.apply(packet)
+        hold = after
+        if (after.values != before.values || after.presetId != before.presetId) {
+            prefs.edit().clear().putString(KEY_PRESET, after.presetId)
+                .apply { after.values.forEach { (k, v) -> putLong(k, v.toRawBits()) } }.apply()
+        }
+        return out
+    }
+
+    private companion object {
+        const val KEY_PRESET = "presetId"
+    }
+}

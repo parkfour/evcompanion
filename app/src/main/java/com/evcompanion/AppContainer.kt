@@ -16,12 +16,15 @@ import com.evcompanion.core.sensors.SensorHub
 import com.evcompanion.core.sensors.SensorRepository
 import com.evcompanion.core.settings.DashboardLayoutConfig
 import com.evcompanion.core.vehicle.VehicleProfileRepository
+import com.evcompanion.ipc.ChargeHoldStore
+import com.evcompanion.ipc.EvTelemetryBroadcastService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Small hand-rolled DI container - no framework needed for a project this size. */
@@ -47,6 +50,7 @@ class AppContainer(private val context: Context) {
     val sensorHub: SensorHub = SensorHub(context, sensorRepository, pollingEngine::setExternalValues, appScope)
     val routePlannerRepository: com.evcompanion.core.route.RoutePlannerRepository =
         com.evcompanion.core.route.RoutePlannerRepository(context, pollingEngine, appScope)
+    internal val chargeHoldStore = ChargeHoldStore(context)
 
     init {
         // Loaded here (not lazily from a ViewModel, unlike presetRepository) since the car-side
@@ -83,6 +87,15 @@ class AppContainer(private val context: Context) {
         // re-pick it from the Connect screen every drive. The Connect screen still lets them stop
         // this (or any) attempt and pick a different device - see PollingEngine.disconnect.
         reconnectLastDeviceIfPermitted()
+
+        // Keep the held charge current even with no telemetry subscriber: a drive taken with the
+        // planner closed must not leave it the last SoC from whenever the planner was last open.
+        appScope.launch {
+            while (true) {
+                chargeHoldStore.apply(EvTelemetryBroadcastService.livePacket(pollingEngine, isCharging = false))
+                delay(EvTelemetryBroadcastService.BROADCAST_INTERVAL_MS)
+            }
+        }
     }
 
     fun reconnectLastDeviceIfPermitted() {
