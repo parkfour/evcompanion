@@ -103,8 +103,7 @@
           "values": [
             {
               "pidNames": [
-                "State of Charge Display",
-                "SOC"
+                "State of Charge Display"
               ]
             }
           ],
@@ -123,8 +122,7 @@
             {
               "pidNames": [
                 "State of Charge Display",
-                "000_State of Charge Display",
-                "SOC"
+                "000_State of Charge Display"
               ]
             }
           ],
@@ -423,8 +421,7 @@
             {
               "pidNames": [
                 "State of Charge Display",
-                "000_State of Charge Display",
-                "SOC"
+                "000_State of Charge Display"
               ]
             }
           ],

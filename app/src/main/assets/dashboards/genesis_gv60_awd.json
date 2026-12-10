@@ -115,8 +115,7 @@
             },
             {
               "pidNames": [
-                "State of Charge Display",
-                "SOC"
+                "State of Charge Display"
               ],
               "label": "SOC",
               "color": "#3CC864"
@@ -170,8 +169,7 @@
           "values": [
             {
               "pidNames": [
-                "State of Charge Display",
-                "SOC"
+                "State of Charge Display"
               ]
             }
           ],
@@ -189,8 +187,7 @@
           "values": [
             {
               "pidNames": [
-                "State of Charge Display",
-                "SOC"
+                "State of Charge Display"
               ]
             }
           ],
@@ -573,8 +570,7 @@
           "values": [
             {
               "pidNames": [
-                "State of Charge Display",
-                "SOC"
+                "State of Charge Display"
               ]
             }
           ],

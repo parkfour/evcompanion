@@ -38,7 +38,7 @@
       "panels": [
         { "type": "graph", "label": "Last 5 minutes", "windowSeconds": 300, "series": [
           { "pidNames": ["Battery Power"], "label": "ACTUAL", "negate": true, "color": "#4696E6" },
-          { "pidNames": ["State of Charge Display", "SOC"], "label": "SOC", "color": "#3CC864" },
+          { "pidNames": ["State of Charge Display"], "label": "SOC", "color": "#3CC864" },
           { "pidNames": ["Battery Min Temperature"], "label": "MIN TEMP", "color": "#E05AE0" }
         ] }
       ]
@@ -61,14 +61,14 @@
         {
           "id": "nearby_chargers",
           "label": "CHARGERS",
-          "values": [{ "pidNames": ["State of Charge Display", "SOC"] }],
+          "values": [{ "pidNames": ["State of Charge Display"] }],
           "gaugeRange": [0, 100],
           "hero": { "type": "dial" }
         },
         {
           "id": "state_of_charge",
           "label": "STATE OF CHARGE",
-          "values": [{ "pidNames": ["State of Charge Display", "SOC"] }],
+          "values": [{ "pidNames": ["State of Charge Display"] }],
           "gaugeRange": [0, 100],
           "gaugeColorRules": {
             "rules": [
@@ -299,7 +299,7 @@
         {
           "id": "state_of_charge_charging",
           "label": "STATE OF CHARGE",
-          "values": [{ "pidNames": ["State of Charge Display", "SOC"] }],
+          "values": [{ "pidNames": ["State of Charge Display"] }],
           "gaugeRange": [0, 100],
           "hero": { "type": "dial" },
           "detail": "charging_hero_overlay"
