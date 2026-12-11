@@ -1,0 +1,15 @@
+Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
+~Porsche Taycan (2020-2024, Performance Battery / Plus)
+~Preset id: porsche_taycan_93kwh
+~Signals from OBDb (https://github.com/OBDb), CC BY-SA 4.0
+000_State of Charge Display,State of Cha,0x2208D2,(a*256+b)/100,0,100,%,7E0
+000_State of Charge BMS,State of Cha,0x221156,a/2,0,100,%,7E0
+000_Battery DC Voltage,Battery DC V,0x221801,(a*256+b)/10,0,6553,V,7E5
+000_Battery Current,Battery Curr,0x221802,(a*256+b)*2.56-1500,-1500,166269,A,7E5
+000_State of Health,State of Hea,0x2251E0,(a*256+b)*0.127-1798.574,0,100,%,7E5
+000_Vehicle Speed,Vehicle Spee,0x22F40D,a,0,255,km/h,7E0
+002_Odometer,Odometer,0x2202BD,(g*65536+h*256+i),0,16777215,km,714
+000_Outdoor Temperature,Outdoor Temp,0x221004,(Signed(a)*256+b)/128,-255,255,C,7E0
+000_Auxillary Battery Voltage,Auxillary Ba,0x222A07,(a*256+b)/1000+4,4,69.535,V,710
+000_Battery Remaining Energy,Battery Rema,0x224965,(a*256+b)/20,0,3276.75,kWh,744
+004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,

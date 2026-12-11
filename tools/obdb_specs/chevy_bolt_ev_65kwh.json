@@ -1,0 +1,62 @@
+{
+ "source": "Chevrolet-Bolt-EV",
+ "year": 2020,
+ "title": "Chevrolet Bolt EV / Bolt EUV (2017-2023, 60-65 kWh)\nPreset id: chevy_bolt_ev_65kwh",
+ "commands": [
+  "7E4:228334",
+  "7E4:2243AF",
+  "7E1:222414",
+  "7E4:22432D",
+  "7E0:22000D",
+  "7E4:224349",
+  "7E4:22434A",
+  "7E0:22232C",
+  "7E2:221141"
+ ],
+ "rename": {
+  "BOLT_HVBAT_SOC_DISPLAY": "000_State of Charge Display",
+  "BOLT_HVBAT_SOC_RAW": "000_State of Charge BMS",
+  "BOLT_HIGH_V_CURRENT_HD": "000_Battery Current",
+  "BOLT_BAT_PACK_V_LD": "000_Battery DC Voltage",
+  "BOLT_VSS": "000_Vehicle Speed",
+  "BOLT_BAT_PACK_TEMP_MAX": "000_Battery Max Temperature",
+  "BOLT_BAT_PACK_TEMP_MIN": "000_Battery Min Temperature",
+  "BOLT_AIR_TEMP_AMBIENT_2": "000_Outdoor Temperature",
+  "BOLT_IGN_V_V2": "000_Auxillary Battery Voltage"
+ },
+ "ecuNames": {
+  "7E4": "BECM (Battery)",
+  "7E1": "HPCM (Drive)",
+  "7E0": "ECM",
+  "7E2": "Body"
+ },
+ "extraRows": [
+  "004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,"
+ ],
+ "vehicle": {
+  "name": "Chevrolet Bolt EV / EUV",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car.",
+  "roles": {
+   "soc": [
+    "State of Charge Display"
+   ],
+   "motorSpeeds": []
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+   "minChargeCurrentAmps": 1.5,
+   "maxMotorRpm": 50,
+   "holdSeconds": 30
+  },
+  "chargerLimits": {
+   "maxDcKw": 55,
+   "maxAcKw": 7.2,
+   "networks": [
+    {
+     "match": "Tesla-only",
+     "exclude": true
+    }
+   ]
+  }
+ }
+}

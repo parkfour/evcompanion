@@ -63,35 +63,6 @@
         }
       ]
     },
-    "inverter_temps_detail": {
-      "label": "Inverter Temperatures",
-      "panels": [
-        {
-          "type": "dial",
-          "pidNames": [
-            "Motor Inverter Temperature Front",
-            "000_Motor Inverter Temperature Front"
-          ],
-          "label": "FRONT INV",
-          "gaugeRange": [
-            -40,
-            120
-          ]
-        },
-        {
-          "type": "dial",
-          "pidNames": [
-            "Motor Inverter Temperature Rear",
-            "000_Motor Inverter Temperature Rear"
-          ],
-          "label": "REAR INV",
-          "gaugeRange": [
-            -40,
-            120
-          ]
-        }
-      ]
-    },
     "pack_temps_detail": {
       "label": "Pack Temperatures",
       "panels": [
@@ -274,11 +245,31 @@
           "replaces": "pack_v_i_p",
           "label": "ROUTE / TRIP",
           "values": [
-            { "pidNames": ["Distance to Destination", "Since Home Distance"], "sublabel": "DISTANCE" },
-            { "pidNames": ["Projected Arrival SoC", "Since Home Efficiency"], "sublabel": "ARRIVAL / EFF" },
-            { "pidNames": ["Expected Efficiency", "Since Home Net Energy"], "sublabel": "PLAN / NET" }
+            {
+              "pidNames": [
+                "Distance to Destination",
+                "Since Home Distance"
+              ],
+              "sublabel": "DISTANCE"
+            },
+            {
+              "pidNames": [
+                "Projected Arrival SoC",
+                "Since Home Efficiency"
+              ],
+              "sublabel": "ARRIVAL / EFF"
+            },
+            {
+              "pidNames": [
+                "Expected Efficiency",
+                "Since Home Net Energy"
+              ],
+              "sublabel": "PLAN / NET"
+            }
           ],
-          "hero": { "type": "value" }
+          "hero": {
+            "type": "value"
+          }
         }
       ]
     },
@@ -305,26 +296,6 @@
               "sublabel": "SOC"
             }
           ]
-        },
-        {
-          "id": "grill_shutter",
-          "label": "GRILL SHUTTER",
-          "values": [
-            {
-              "pidNames": [
-                "Active Grill Shutter Duty Cycle",
-                "000_Active Grill Shutter Duty Cycle"
-              ],
-              "sublabel": "DUTY"
-            }
-          ],
-          "gaugeRange": [
-            0,
-            100
-          ],
-          "hero": {
-            "type": "dial"
-          }
         },
         {
           "id": "climate",
@@ -387,47 +358,6 @@
             ]
           },
           "detail": "pack_temps_detail"
-        },
-        {
-          "id": "inverter_temps",
-          "label": "INVERTER TEMPS",
-          "values": [
-            {
-              "pidNames": [
-                "Motor Inverter Temperature Front",
-                "000_Motor Inverter Temperature Front"
-              ],
-              "sublabel": "FRONT"
-            },
-            {
-              "pidNames": [
-                "Motor Inverter Temperature Rear",
-                "000_Motor Inverter Temperature Rear"
-              ],
-              "sublabel": "REAR"
-            }
-          ],
-          "detail": "inverter_temps_detail"
-        },
-        {
-          "id": "contactors_and_isolation",
-          "label": "HV STATUS",
-          "values": [
-            {
-              "pidNames": [
-                "Contactor Status",
-                "000_Contactor Status"
-              ],
-              "sublabel": "CONTACTOR"
-            },
-            {
-              "pidNames": [
-                "HV Isolation Resistance",
-                "000_HV Isolation Resistance"
-              ],
-              "sublabel": "ISOL k\u03a9"
-            }
-          ]
         },
         {
           "id": "battery_health",

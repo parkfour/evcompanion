@@ -34,7 +34,7 @@ Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
 | **`Min Value`** | No | Lower sensor range hint. | `-100` |
 | **`Max Value`** | No | Upper sensor range hint. | `300` |
 | **`Units`** | No | Display units. | `kW`, `V`, `A`, `°C`, `%`, `psi` |
-| **`Header`** | Yes* | Target CAN ECU address in hex (e.g., `7E4` for BMS, `7E2` for MCU). Leave blank or `7DF` for broadcast OBD. | `7E4` |
+| **`Header`** | Yes* | Target CAN ECU address in hex (e.g., `7E4` for BMS, `7E2` for MCU). Leave blank or `7DF` for broadcast OBD. Also `6F1:07` (extended address) or a full 29-bit ID like `18DACBF1` - see VEHICLE_CONFIG.md. | `7E4` |
 
 *\*Lines starting with `~` are treated as comments and ignored.*
 

@@ -1,0 +1,60 @@
+{
+  "name": "Chevrolet Equinox EV",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car. Pack voltage is the BMS's nominal reading and speed is the front-wheel average, so power and speed are approximate.",
+  "roles": {
+    "soc": [
+      "State of Charge Display"
+    ],
+    "motorSpeeds": []
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+    "minChargeCurrentAmps": 1.5,
+    "maxMotorRpm": 50,
+    "holdSeconds": 30
+  },
+  "chargerLimits": {
+    "maxDcKw": 150,
+    "maxAcKw": 11.5,
+    "networks": [
+      {
+        "match": "Tesla-only",
+        "exclude": true
+      }
+    ]
+  },
+  "ecus": [
+    {
+      "header": "18DACBF1",
+      "name": "BECM (Battery)",
+      "receiveFilter": "18DAF1CB"
+    },
+    {
+      "header": "18DA17F1",
+      "name": "Drive motor controller",
+      "receiveFilter": "18DAF117",
+      "pidIntervalsMs": {
+        "222429": 3600000
+      }
+    },
+    {
+      "header": "18DA40F1",
+      "name": "BCM (Body)",
+      "receiveFilter": "18DAF140",
+      "pidIntervalsMs": {
+        "22448F": 30000,
+        "22434F": 5000,
+        "225005": 15000,
+        "225006": 15000,
+        "225007": 15000,
+        "225008": 15000
+      }
+    },
+    {
+      "header": "14DA28F1",
+      "name": "EBCM (Brakes)",
+      "receiveFilter": "14DAF128",
+      "flowControl": true
+    }
+  ]
+}

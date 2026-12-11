@@ -1,0 +1,94 @@
+{
+ "source": "Hyundai-Kona-Electric",
+ "year": 2024,
+ "title": "Hyundai Kona Electric second generation (2024+, 65.4 kWh, 400V FWD)\nPreset id: hyundai_kona_ev_2024_65kwh",
+ "commands": [
+  "7E4:220101",
+  "7E4:220105",
+  "7E2:22E004",
+  "7C6:22B002",
+  "7B3:220100",
+  "7E5:22E011",
+  "7A0:22C00B"
+ ],
+ "rename": {
+  "KONAEV_HVBAT_SOC": "000_State of Charge BMS",
+  "KONAEV_HVBAT_SOC_DISP": "000_State of Charge Display",
+  "KONAEV_HVBAT_CURR": "000_Battery Current",
+  "KONAEV_HVBAT_VDC": "000_Battery DC Voltage",
+  "KONAEV_HVBAT_T_MAX": "000_Battery Max Temperature",
+  "KONAEV_HVBAT_T_MIN": "000_Battery Min Temperature",
+  "KONAEV_HVBAT_SOH": "000_State of Health",
+  "KONAEV_HVBAT_CHG_P_AVAIL": "000_Available Charge Power",
+  "KONAEV_HVBAT_DCHG_P_AVAIL": "000_Available Discharge Power",
+  "KONAEV_HVBAT_PLUG_RAPD": "000_Rapid Charge Port",
+  "KONAEV_HVBAT_PLUG_NORM": "000_Normal Charge Port",
+  "KONAEV_HVBAT_CHRG_TOT_E": "000_Cumulative Energy Charged",
+  "KONAEV_HVBAT_DSCH_TOT_E": "000_Cumulative Energy Discharged",
+  "KONAEV_RPM": "000_Drive Motor Speed Front",
+  "KONAEV_VSS_HD": "000_Vehicle Speed",
+  "KONAEV_ODO_KM": "002_Odometer",
+  "KONAEV_TEMP_EXT": "000_Outdoor Temperature",
+  "KONAEV_TEMP_INT": "000_Indoor Temperature",
+  "KONAEV_AUX_BATTERY_VOLTAGE_7E5": "000_Auxillary Battery Voltage",
+  "KONAEV_AUX_BATTERY_STATE_OF_CHARGE": "000_Auxillary Battery SOC",
+  "KONAEV_AUX_BATTERY_CURRENT": "001_12V Current",
+  "KONAEV_ACCELERATOR_PEDAL_POSITION": "000_Accelerator Pedal Position",
+  "KONAEV_TP_FL": "001_Tire Pressure Front Left",
+  "KONAEV_TP_FR": "001_Tire Pressure Front Right",
+  "KONAEV_TP_RL": "001_Tire Pressure Back Left",
+  "KONAEV_TP_RR": "001_Tire Pressure Back Right",
+  "KONAEV_TT_FL": "001_Tire Temperature Front Left",
+  "KONAEV_TT_FR": "001_Tire Temperature Front Right",
+  "KONAEV_TT_RL": "001_Tire Temperature Back Left",
+  "KONAEV_TT_RR": "001_Tire Temperature Back Right"
+ },
+ "skip": [
+  "KONAEV_ODO_MI",
+  "KONAEV_VSS_7B3",
+  "KONAEV_RPM_2",
+  "KONAEV_12V_V",
+  "KONAEV_VPWR",
+  "KONAEV_HVBAT_CMU097_VOLT",
+  "KONAEV_HVBAT_CMU098_VOLT"
+ ],
+ "ecuNames": {
+  "7E4": "BMS (Battery)",
+  "7E2": "MCU (Motor)",
+  "7E5": "VCU (Vehicle Control)",
+  "7C6": "IBU (Odometer)",
+  "7B3": "FATC (Climate)",
+  "7A0": "TPMS (Tires)"
+ },
+ "extraRows": [
+  "004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,"
+ ],
+ "vehicle": {
+  "name": "Hyundai Kona Electric (2nd gen)",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car.",
+  "roles": {
+   "soc": [
+    "State of Charge Display"
+   ],
+   "motorSpeeds": [
+    "Drive Motor Speed Front"
+   ]
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+   "minChargeCurrentAmps": 1.5,
+   "maxMotorRpm": 50,
+   "holdSeconds": 30
+  },
+  "chargerLimits": {
+   "maxDcKw": 100,
+   "maxAcKw": 10.9,
+   "networks": [
+    {
+     "match": "Tesla-only",
+     "exclude": true
+    }
+   ]
+  }
+ }
+}

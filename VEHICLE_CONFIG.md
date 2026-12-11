@@ -125,6 +125,13 @@ say which Superchargers are Tesla-only, so a `Tesla-only` rule only works on Ope
 | `minIntervalMs` | Number | Minimum time between requests to this ECU. **Slow body modules can drop off the bus, or upset the car's own instrument cluster, if polled too fast**, so give them a generous value. ECUs not listed use 500 ms. |
 | `pidIntervalsMs` | Object | Per-command overrides of `minIntervalMs`, keyed by command without `0x`, e.g. `{ "220105": 5000 }` for a slowly changing value on an otherwise fast ECU. |
 | `receiveFilter` | String | For an ECU that **doesn't reply on its header + 8** (e.g. requests to `770` answered from `778`): the CAN ID to listen on. Sent to the adapter as `ATCRA`. If a module's PIDs all come back as `NO DATA` while others work, this is a likely cause. |
+| `flowControl` | Boolean | Send multi-frame flow control to the request ID itself (`ATFCSH`/`ATFCSD`/`ATFCSM1`). Needed when replies come from a non-standard ID, with extended addressing, and on most 29-bit OEM modules: if short answers work but long ones come back as `NO DATA` or `BUFFER FULL`, try this. |
+| `diagnosticSession` | String | UDS session to open (`10` + this byte) before asking this ECU, e.g. `"03"` (extended) for a BMS that hides some values in the default session. Re-sent every 2 s while the ECU is being polled. |
+
+`header` (here and in the preset's Header column) can be an 11-bit ID (`7E4`), an 11-bit ID with a
+CAN extended address (`6F1:07`, BMW; the adapter must support `ATCEA`, which many clones don't), or
+a full 29-bit ID (`18DACBF1`; the app switches the adapter to protocol 7 for it, and back to
+protocol 6 for 11-bit IDs).
 
 ---
 

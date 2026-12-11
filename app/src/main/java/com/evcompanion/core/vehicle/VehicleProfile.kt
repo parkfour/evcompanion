@@ -103,6 +103,10 @@ data class VehicleProfile(
         val pidIntervalsMs: Map<String, Long> = emptyMap(),
         /** CAN ID to listen on (ELM327 ATCRA) when replies don't come from header+8. */
         val receiveFilter: String? = null,
+        /** Send flow control to [header] itself (ELM327 ATFCSM1) - see Elm327Driver.flowControlHeaders. */
+        val flowControl: Boolean = false,
+        /** UDS session to open before asking this ECU (e.g. "03", extended) - see Elm327Driver.diagnosticSessions. */
+        val diagnosticSession: String? = null,
     )
 
     private val ecusByHeader: Map<String, Ecu> = ecus.associateBy { it.header.uppercase() }

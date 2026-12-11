@@ -98,6 +98,8 @@ object VehicleProfileParser {
                     p.keys().asSequence().associate { it.removePrefix("0x").uppercase() to p.optLong(it) }
                 } ?: emptyMap(),
                 receiveFilter = o.optString("receiveFilter").takeIf { it.isNotBlank() },
+                flowControl = o.optBoolean("flowControl", false),
+                diagnosticSession = o.optString("diagnosticSession").takeIf { it.isNotBlank() }?.uppercase(),
             )
         }
 }

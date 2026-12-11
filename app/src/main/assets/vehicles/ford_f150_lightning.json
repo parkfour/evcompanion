@@ -1,24 +1,67 @@
 {
   "name": "Ford F-150 Lightning",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car.",
   "roles": {
-    "speed": ["000_Vehicle Speed", "Vehicle Speed"],
-    "packPower": ["Battery Power", "000_Battery Power", "004_CALC Battery Power"],
-    "packCurrent": ["Battery Current", "000_Battery Current"],
-    "soc": ["State of Charge Display", "000_State of Charge Display", "SOC"],
-    "packMinTemp": ["Battery Min Temperature", "000_Battery Min Temperature"],
-    "ambientTemp": ["Outdoor Temperature", "000_Outdoor Temperature"],
-    "motorSpeeds": ["Drive Motor Speed Front", "Drive Motor Speed Rear"]
+    "soc": [
+      "State of Charge Display"
+    ],
+    "motorSpeeds": [
+      "Drive Motor Speed Rear"
+    ]
   },
   "packCurrentPositiveIsDischarge": true,
-  "charging": { "minChargeCurrentAmps": 1.5, "maxMotorRpm": 50, "holdSeconds": 30 },
+  "charging": {
+    "minChargeCurrentAmps": 1.5,
+    "maxMotorRpm": 50,
+    "holdSeconds": 30
+  },
   "chargerLimits": {
     "maxDcKw": 155,
-    "maxAcKw": 19.2
+    "maxAcKw": 19.2,
+    "networks": [
+      {
+        "match": "Tesla-only",
+        "exclude": true
+      }
+    ]
   },
   "ecus": [
-    { "header": "7E4", "name": "BECM (Battery)", "minIntervalMs": 100 },
-    { "header": "7E2", "name": "Front Inverter", "minIntervalMs": 100 },
-    { "header": "7E0", "name": "Rear Inverter", "minIntervalMs": 100 },
-    { "header": "726", "name": "BCM (Body)", "minIntervalMs": 1500 }
+    {
+      "header": "7E4",
+      "name": "BECM (Battery)",
+      "pidIntervalsMs": {
+        "22490C": 3600000,
+        "224808": 15000,
+        "224848": 5000
+      }
+    },
+    {
+      "header": "7E0",
+      "name": "PCM",
+      "pidIntervalsMs": {
+        "22DD01": 5000
+      }
+    },
+    {
+      "header": "7E2",
+      "name": "SOBDM (Charger)",
+      "pidIntervalsMs": {
+        "22DD05": 5000
+      }
+    },
+    {
+      "header": "726",
+      "name": "BCM (Body)",
+      "pidIntervalsMs": {
+        "222813": 5000,
+        "222814": 5000,
+        "222815": 5000,
+        "222816": 5000
+      }
+    },
+    {
+      "header": "7E6",
+      "name": "Primary motor"
+    }
   ]
 }

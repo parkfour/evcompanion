@@ -1,0 +1,66 @@
+Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
+~Hyundai Kona Electric second generation (2024+, 65.4 kWh, 400V FWD)
+~Preset id: hyundai_kona_ev_2024_65kwh
+~Signals from OBDb (https://github.com/OBDb), CC BY-SA 4.0
+000_State of Charge BMS,State of Cha,0x220101,e/2,0,100,%,7E4
+000_Available Charge Power,Available Ch,0x220101,(f*256+g)/100,0,655.35,kW,7E4
+000_Available Discharge Power,Available Di,0x220101,(h*256+i)/100,0,655.35,kW,7E4
+001_HV battery charging,HV battery c,0x220101,{j:7},0,1,,7E4
+000_Rapid Charge Port,Rapid Charge,0x220101,{j:6},0,1,,7E4
+000_Normal Charge Port,Normal Charg,0x220101,{j:5},0,1,,7E4
+001_Battery main relay,Battery main,0x220101,{j:0},0,1,,7E4
+000_Battery Current,Battery Curr,0x220101,(Signed(k)*256+l)/10,-3276.8,3276.7,A,7E4
+000_Battery DC Voltage,Battery DC V,0x220101,(m*256+n)/10,0,6553.5,V,7E4
+000_Battery Max Temperature,Battery Max ,0x220101,Signed(o),-127,127,C,7E4
+000_Battery Min Temperature,Battery Min ,0x220101,Signed(p),-127,127,C,7E4
+001_HV battery temperature module 1,HV battery t,0x220101,Signed(q),-127,127,C,7E4
+001_HV battery temperature module 2,HV battery t,0x220101,Signed(r),-127,127,C,7E4
+001_HV battery temperature module 3,HV battery t,0x220101,Signed(s),-127,127,C,7E4
+001_HV battery temperature module 4,HV battery t,0x220101,Signed(t),-127,127,C,7E4
+001_Battery inlet temperature,Battery inle,0x220101,Signed(w),-127,127,C,7E4
+001_Maximum cell voltage,Maximum cell,0x220101,x/50,0,5.1,V,7E4
+001_Maximum cell voltage id,Maximum cell,0x220101,y,0,255,,7E4
+001_Minimum cell voltage,Minimum cell,0x220101,z/50,0,5.1,V,7E4
+001_Minimum cell voltage id,Minimum cell,0x220101,aa,0,255,,7E4
+001_HV battery fan status,HV battery f,0x220101,ab,0,255,,7E4
+001_HV battery fan,HV battery f,0x220101,ac,0,255,hertz,7E4
+001_Total charge current,Total charge,0x220101,(ae*16777216+af*65536+ag*256+ah)/10,0,429496729,Ah,7E4
+001_Total discharge current,Total discha,0x220101,(ai*16777216+aj*65536+ak*256+al)/10,0,429496729,Ah,7E4
+000_Cumulative Energy Charged,Cumulative E,0x220101,(am*16777216+an*65536+ao*256+ap)/10,0,429496729,kWh,7E4
+000_Cumulative Energy Discharged,Cumulative E,0x220101,(aq*16777216+ar*65536+as*256+at)/10,0,429496729,kWh,7E4
+001_Total drive time,Total drive ,0x220101,(au*16777216+av*65536+aw*256+ax),0,4294967295,s,7E4
+001_Ignition,Ignition,0x220101,{ay:2},0,1,,7E4
+001_Inverter capacitor voltage,Inverter cap,0x220101,(az*256+ba),0,6553,V,7E4
+000_Drive Motor Speed Front,Drive Motor ,0x220101,(Signed(bb)*256+bc),-32768,32767,rpm,7E4
+001_Isolation resistance,Isolation re,0x220101,(bf*256+bg),0,65535,kiloohms,7E4
+001_HV cell deviation voltage,HV cell devi,0x220105,u/50,0,5.1,V,7E4
+001_Airbag hard-wire duty,Airbag hard-,0x220105,w,0,255,,7E4
+001_HV battery heater 1 temperature,HV battery h,0x220105,Signed(x),-127,127,C,7E4
+001_HV battery heater 2 temperature raw byte,HV battery h,0x220105,y,0,255,,7E4
+000_State of Health,State of Hea,0x220105,(z*256+aa)/10,0,100,%,7E4
+001_HV battery max deterioration cell id,HV battery m,0x220105,ab,0,200,,7E4
+001_HV battery min deterioration,HV battery m,0x220105,(ac*256+ad)/10,0,100,%,7E4
+001_HV battery min deterioration cell id,HV battery m,0x220105,ae,0,200,,7E4
+000_State of Charge Display,State of Cha,0x220105,af/2,0,100,%,7E4
+000_Accelerator Pedal Position,Accelerator ,0x22E004,(j*256+i)/512,0,100,%,7E2
+000_Vehicle Speed,Vehicle Spee,0x22E004,(Signed(l)*256+k)*156.25/10000,-512,511,km/h,7E2
+002_Odometer,Odometer,0x22B002,(g*65536+h*256+i),0,16777215,km,7C6
+000_Indoor Temperature,Indoor Tempe,0x220100,f/2-40,-40,80,C,7B3
+000_Outdoor Temperature,Outdoor Temp,0x220100,g/2-40,-40,80,C,7B3
+001_Low-voltage dc-dc converter temperature,Low-voltage ,0x22E011,j-100,-100,155,C,7E5
+001_Low-voltage dc-dc converter output voltage,Low-voltage ,0x22E011,(k*256+l)/1000,0,65.535,V,7E5
+001_Low-voltage dc-dc converter output current,Low-voltage ,0x22E011,(m*256+n)*10/1000,0,655.35,A,7E5
+001_Low-voltage dc-dc converter input voltage,Low-voltage ,0x22E011,(o*256+p)/10,0,6553.5,V,7E5
+001_12V Current,12V Current,0x22E011,(s*256+t)/100-327,-327,328.35,A,7E5
+000_Auxillary Battery SOC,Auxillary Ba,0x22E011,u,0,100,%,7E5
+000_Auxillary Battery Voltage,Auxillary Ba,0x22E011,(v*256+w)/1000+6,6,71.535,V,7E5
+001_Auxiliary battery temperature,Auxiliary ba,0x22E011,(x*256+y)/2-40,-40,32727.5,C,7E5
+001_Tire Pressure Front Left,Tire Pressur,0x22C00B,e/5,0,51,psi,7A0
+001_Tire Temperature Front Left,Tire Tempera,0x22C00B,f-50,-50,205,C,7A0
+001_Tire Pressure Front Right,Tire Pressur,0x22C00B,i/5,0,51,psi,7A0
+001_Tire Temperature Front Right,Tire Tempera,0x22C00B,j-50,-50,205,C,7A0
+001_Tire Pressure Back Left,Tire Pressur,0x22C00B,m/5,0,51,psi,7A0
+001_Tire Temperature Back Left,Tire Tempera,0x22C00B,n-50,-50,205,C,7A0
+001_Tire Pressure Back Right,Tire Pressur,0x22C00B,q/5,0,51,psi,7A0
+001_Tire Temperature Back Right,Tire Tempera,0x22C00B,r-50,-50,205,C,7A0
+004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,

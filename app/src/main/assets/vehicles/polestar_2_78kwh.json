@@ -1,0 +1,54 @@
+{
+  "name": "Polestar 2",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car. Needs an adapter that supports 29-bit CAN (ATSP7) and custom flow control.",
+  "roles": {
+    "soc": [
+      "State of Charge BMS"
+    ],
+    "motorSpeeds": [
+      "Drive Motor Speed Rear"
+    ]
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+    "minChargeCurrentAmps": 1.5,
+    "maxMotorRpm": 50,
+    "holdSeconds": 30
+  },
+  "chargerLimits": {
+    "maxDcKw": 155,
+    "maxAcKw": 11.0,
+    "networks": [
+      {
+        "match": "Tesla-only",
+        "exclude": true
+      }
+    ]
+  },
+  "ecus": [
+    {
+      "header": "1DD01635",
+      "name": "BECM (Battery)",
+      "receiveFilter": "1EC6AE80",
+      "flowControl": true,
+      "pidIntervalsMs": {
+        "224803": 5000
+      }
+    },
+    {
+      "header": "1DD01637",
+      "name": "Rear drive unit",
+      "receiveFilter": "1EC6EE80",
+      "flowControl": true
+    },
+    {
+      "header": "1DD01801",
+      "name": "Odometer module",
+      "receiveFilter": "1F002E80",
+      "flowControl": true,
+      "pidIntervalsMs": {
+        "2261BB": 30000
+      }
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+ "source": "Polestar-2",
+ "year": 2022,
+ "title": "Polestar 2 (2021+, 78-82 kWh, 29-bit CAN)\nPreset id: polestar_2_78kwh",
+ "commands": [
+  "D016:224801",
+  "D016:224802",
+  "D016:224803",
+  "D016:22496D",
+  "D016:22491B",
+  "D016:224945",
+  "D016:22489C",
+  "D016:22489E",
+  "D016:22F40D",
+  "D018:2261BB",
+  "D016:224A0E"
+ ],
+ "rename": {
+  "POLESTAR2_HVBAT_ST_CHG": "000_State of Charge BMS",
+  "POLESTAR2_HVBAT_CURRENT": "000_Battery Current",
+  "POLESTAR2_HVBAT_V": "000_Battery DC Voltage",
+  "POLESTAR2_HVBAT_ST_HEALTH": "000_State of Health",
+  "POLESTAR2_HVBAT_AVG_T": "000_Average Battery Pack Temperature",
+  "POLESTAR2_HVBAT_MAX_T": "000_Battery Max Temperature",
+  "POLESTAR2_CHG_POWER_LIM": "000_Available Charge Power",
+  "POLESTAR2_DCHG_POWER_LIM": "000_Available Discharge Power",
+  "POLESTAR2_VSS": "000_Vehicle Speed",
+  "POLESTAR2_ODO": "002_Odometer",
+  "POLESTAR2_ERAD_MOTOR_SPD": "000_Drive Motor Speed Rear"
+ },
+ "ecuNames": {
+  "1DD01635": "BECM (Battery)",
+  "1DD01637": "Rear drive unit",
+  "1DD01801": "Odometer module"
+ },
+ "extraRows": [
+  "004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,"
+ ],
+ "vehicle": {
+  "name": "Polestar 2",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car. Needs an adapter that supports 29-bit CAN (ATSP7) and custom flow control.",
+  "roles": {
+   "soc": [
+    "State of Charge BMS"
+   ],
+   "motorSpeeds": [
+    "Drive Motor Speed Rear"
+   ]
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+   "minChargeCurrentAmps": 1.5,
+   "maxMotorRpm": 50,
+   "holdSeconds": 30
+  },
+  "chargerLimits": {
+   "maxDcKw": 155,
+   "maxAcKw": 11.0,
+   "networks": [
+    {
+     "match": "Tesla-only",
+     "exclude": true
+    }
+   ]
+  }
+ }
+}

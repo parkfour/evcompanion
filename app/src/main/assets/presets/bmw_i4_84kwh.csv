@@ -1,0 +1,17 @@
+Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
+~BMW i4 eDrive40 / M50 (2022+, 83.9 kWh, extended addressing)
+~Preset id: bmw_i4_84kwh
+~Signals from OBDb (https://github.com/OBDb), CC BY-SA 4.0
+000_State of Charge Display,State of Cha,0x22DDBC,(a*256+b)/10,0,100,%,6F1:07
+000_State of Charge BMS,State of Cha,0x22E5CE,(a*256+b)/100,0,100,%,6F1:07
+000_Battery DC Voltage,Battery DC V,0x22E54D,(a*256+b)/100,0,655.35,V,6F1:07
+000_Battery Current,Battery Curr,0x22E561,(Signed(c)*256+d)*(-1)/100,-327,327,A,6F1:07
+000_Battery Remaining Energy,Battery Rema,0x22E5C7,(a*256+b)/100-50,0,605.35,kWh,6F1:07
+001_HV battery energy capacity,HV battery e,0x22E5C7,(c*256+d)/100-50,0,605.35,kWh,6F1:07
+000_Vehicle Speed,Vehicle Spee,0x22D107,(a*256+b)/10,0,255,km/h,6F1:60
+002_Odometer,Odometer,0x22D10D,(a*16777216+b*65536+c*256+d),0,4294967295,km,6F1:60
+000_Outdoor Temperature,Outdoor Temp,0x22D112,a/2-40,-40,87.5,C,6F1:60
+000_Drive Motor Speed Rear,Drive Motor ,0x22DEA7,(a*256+b)/2-5000,-5000,27767,rpm,6F1:1A
+001_Drive motor torque actual,Drive motor ,0x22DEA7,(Signed(c)*256+d)/2,-16384,16383,newtonMeters,6F1:1A
+001_Drive motor torque requested,Drive motor ,0x22DEA7,(Signed(e)*256+f)/2,-16384,16383,newtonMeters,6F1:1A
+004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,

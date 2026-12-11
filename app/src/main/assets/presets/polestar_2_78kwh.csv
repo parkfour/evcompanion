@@ -1,0 +1,16 @@
+Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
+~Polestar 2 (2021+, 78-82 kWh, 29-bit CAN)
+~Preset id: polestar_2_78kwh
+~Signals from OBDb (https://github.com/OBDb), CC BY-SA 4.0
+000_State of Charge BMS,State of Cha,0x224801,(a*256+b)/500,0,131,%,1DD01635
+000_Battery Current,Battery Curr,0x224802,(Signed(a)*256+b)/10,-3276,3276,A,1DD01635
+000_Battery DC Voltage,Battery DC V,0x224803,(a*256+b),0,65535,V,1DD01635
+000_State of Health,State of Hea,0x22496D,(a*16777216+b*65536+c*256+d)/100,0,42949672,%,1DD01635
+000_Average Battery Pack Temperature,Average Batt,0x22491B,(a*256+b)/100-50,-50,605,C,1DD01635
+000_Battery Max Temperature,Battery Max ,0x224945,(b*256+c)/100-50,-50,605,C,1DD01635
+000_Available Charge Power,Available Ch,0x22489C,(a*65536+b*256+c)*4/15625,0,4294,kW,1DD01635
+000_Available Discharge Power,Available Di,0x22489E,(a*65536+b*256+c)*4/15625,0,4294,kW,1DD01635
+000_Vehicle Speed,Vehicle Spee,0x22F40D,a,0,255,km/h,1DD01637
+002_Odometer,Odometer,0x2261BB,(a*65536+b*256+c),0,16777215,km,1DD01801
+000_Drive Motor Speed Rear,Drive Motor ,0x224A0E,(Signed(a)*16777216+b*65536+c*256+d)/10,-214748364,214748364,rpm,1DD01637
+004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,

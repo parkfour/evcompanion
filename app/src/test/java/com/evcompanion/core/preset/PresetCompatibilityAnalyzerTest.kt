@@ -98,21 +98,17 @@ class PresetCompatibilityAnalyzerTest {
     }
 
     @Test
-    fun `Ford Mustang Mach-E identifies Ford specific telemetry and extra sensors`() {
-        val machePreset = loadPreset("ford_mustang_mache.csv")
-        val defaultDash = loadDashboard("default.json")
+    fun `Ford Mustang Mach-E preset fully supports its dashboard's battery and drive tiles`() {
+        val report = PresetCompatibilityAnalyzer.analyze(
+            loadPreset("ford_mustang_mache.csv"),
+            loadDashboard("ford_mustang_mache.json"),
+        )
 
-        val reportDefault = PresetCompatibilityAnalyzer.analyze(machePreset, defaultDash)
-        assertTrue("Expected extra sensors in Mach-E", reportDefault.extraSensors.isNotEmpty())
-        assertTrue(reportDefault.extraSensors.any { it.contains("Contactor", ignoreCase = true) })
-        assertTrue(reportDefault.extraSensors.any { it.contains("Isolation", ignoreCase = true) })
-        assertTrue(reportDefault.extraSensors.any { it.contains("Grill Shutter", ignoreCase = true) })
-
-        val macheDash = loadDashboard("ford_mustang_mache.json")
-        val reportMache = PresetCompatibilityAnalyzer.analyze(machePreset, macheDash)
-        val hvStatusTile = reportMache.tiles.firstOrNull { it.tileId == "contactors_and_isolation" }
-        assertNotNull(hvStatusTile)
-        assertEquals(TileCompatibilityStatus.FULLY_SUPPORTED, hvStatusTile!!.status)
+        listOf("state_of_charge", "pack_v_i_p", "pack_temps", "battery_health", "charging_power").forEach { id ->
+            val tile = report.tiles.firstOrNull { it.tileId == id }
+            assertNotNull(id, tile)
+            assertEquals(id, TileCompatibilityStatus.FULLY_SUPPORTED, tile!!.status)
+        }
     }
 
     @Test

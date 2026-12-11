@@ -245,11 +245,31 @@
           "replaces": "pack_v_i_p",
           "label": "ROUTE / TRIP",
           "values": [
-            { "pidNames": ["Distance to Destination", "Since Home Distance"], "sublabel": "DISTANCE" },
-            { "pidNames": ["Projected Arrival SoC", "Since Home Efficiency"], "sublabel": "ARRIVAL / EFF" },
-            { "pidNames": ["Expected Efficiency", "Since Home Net Energy"], "sublabel": "PLAN / NET" }
+            {
+              "pidNames": [
+                "Distance to Destination",
+                "Since Home Distance"
+              ],
+              "sublabel": "DISTANCE"
+            },
+            {
+              "pidNames": [
+                "Projected Arrival SoC",
+                "Since Home Efficiency"
+              ],
+              "sublabel": "ARRIVAL / EFF"
+            },
+            {
+              "pidNames": [
+                "Expected Efficiency",
+                "Since Home Net Energy"
+              ],
+              "sublabel": "PLAN / NET"
+            }
           ],
-          "hero": { "type": "value" }
+          "hero": {
+            "type": "value"
+          }
         }
       ]
     },
@@ -338,26 +358,6 @@
             ]
           },
           "detail": "pack_temps_detail"
-        },
-        {
-          "id": "contactors_and_isolation",
-          "label": "HV STATUS",
-          "values": [
-            {
-              "pidNames": [
-                "Contactor Status",
-                "000_Contactor Status"
-              ],
-              "sublabel": "CONTACTOR"
-            },
-            {
-              "pidNames": [
-                "HV Isolation Resistance",
-                "000_HV Isolation Resistance"
-              ],
-              "sublabel": "ISOL k\u03a9"
-            }
-          ]
         },
         {
           "id": "battery_health",

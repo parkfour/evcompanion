@@ -1,0 +1,65 @@
+{
+ "source": "Porsche-Taycan",
+ "year": 2021,
+ "title": "Porsche Taycan (2020-2024, Performance Battery / Plus)\nPreset id: porsche_taycan_93kwh",
+ "commands": [
+  "7E0:2208D2",
+  "7E0:221156",
+  "7E5:221801",
+  "7E5:221802",
+  "7E5:2251E0",
+  "7E0:22F40D",
+  "714:2202BD",
+  "7E0:221004",
+  "710:222A07",
+  "744:224965"
+ ],
+ "rename": {
+  "TAYCAN_HVBAT_SOC_DISP": "000_State of Charge Display",
+  "TAYCAN_HVBAT_SOC": "000_State of Charge BMS",
+  "TAYCAN_HVBAT_VOLT": "000_Battery DC Voltage",
+  "TAYCAN_BMS_I": "000_Battery Current",
+  "TAYCAN_HVBAT_SOH": "000_State of Health",
+  "TAYCAN_VSS": "000_Vehicle Speed",
+  "TAYCAN_ODO": "002_Odometer",
+  "TAYCAN_AAT": "000_Outdoor Temperature",
+  "TAYCAN_BAT_V_2A07": "000_Auxillary Battery Voltage",
+  "TAYCAN_HVBAT_KWH": "000_Battery Remaining Energy"
+ },
+ "ecuNames": {
+  "7E5": "BMS (Battery)",
+  "7E0": "VCU",
+  "714": "Cluster",
+  "710": "Gateway",
+  "744": "Charger"
+ },
+ "extraRows": [
+  "004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,"
+ ],
+ "vehicle": {
+  "name": "Porsche Taycan",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car. The BMS (7E5) needs the extended diagnostic session for pack current.",
+  "roles": {
+   "soc": [
+    "State of Charge Display"
+   ],
+   "motorSpeeds": []
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+   "minChargeCurrentAmps": 1.5,
+   "maxMotorRpm": 50,
+   "holdSeconds": 30
+  },
+  "chargerLimits": {
+   "maxDcKw": 270,
+   "maxAcKw": 9.6,
+   "networks": [
+    {
+     "match": "Tesla-only",
+     "exclude": true
+    }
+   ]
+  }
+ }
+}

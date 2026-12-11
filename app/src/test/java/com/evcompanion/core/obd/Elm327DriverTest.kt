@@ -84,6 +84,93 @@ class Elm327DriverTest {
     }
 
     @Test
+    fun `29-bit header switches to protocol 7 with priority and back to protocol 6 for 11-bit`() = runTest {
+        val transport = FakeObdTransport()
+        transport.respondTo("2227C6", "62 27 C6 80 00")
+        transport.respondTo("220101", "62 01 01 AA")
+        val driver = Elm327Driver(transport).apply { receiveFilters = mapOf("18DACBF1" to "18DAF1CB") }
+
+        driver.requestPid("0x2227C6", "18DACBF1")
+        driver.requestPid("0x220101", "7E4")
+
+        assertEquals(
+            listOf(
+                "ATSP7", "ATCP 18", "ATSH DACBF1", "ATCRA 18DAF1CB", "2227C6",
+                "ATSP6", "ATSH 7E4", "ATAR", "220101",
+            ),
+            transport.sentCommands,
+        )
+    }
+
+    @Test
+    fun `a half-done switch to 29-bit does not stop the next 11-bit request from re-addressing`() = runTest {
+        val transport = FakeObdTransport()
+        transport.respondTo("ATCP 1D", "?")
+        transport.respondTo("220101", "62 01 01 AA")
+        val driver = Elm327Driver(transport)
+        driver.requestPid("0x220101", "7E4")
+
+        runCatching { driver.requestPid("0x224801", "1DD01635") }
+        transport.sentCommands.clear()
+        driver.requestPid("0x220101", "7E4")
+
+        assertEquals(listOf("ATSP6", "ATSH 7E4", "220101"), transport.sentCommands)
+    }
+
+    @Test
+    fun `extended address and flow control are set for the ECU and cleared when leaving it`() = runTest {
+        val transport = FakeObdTransport()
+        transport.respondTo("22DDBC", "62 DD BC 03 E8")
+        transport.respondTo("220101", "62 01 01 AA")
+        val driver = Elm327Driver(transport).apply {
+            receiveFilters = mapOf("6F1:07" to "607")
+            flowControlHeaders = setOf("6F1:07")
+        }
+
+        driver.requestPid("0x22DDBC", "6F1:07")
+        driver.requestPid("0x220101", "7E4")
+
+        assertEquals(
+            listOf(
+                "ATSH 6F1", "ATCEA 07", "ATCRA 607", "ATFCSH 6F1", "ATFCSD 07300000", "ATFCSM1", "22DDBC",
+                "ATSH 7E4", "ATCEA", "ATAR", "ATFCSM0", "220101",
+            ),
+            transport.sentCommands,
+        )
+    }
+
+    @Test
+    fun `diagnostic session is opened for its ECU and refreshed only after the refresh interval`() = runTest {
+        val transport = FakeObdTransport()
+        transport.respondTo("221802", "62 18 02 02 49")
+        var now = 0L
+        val driver = Elm327Driver(transport) { now }.apply { diagnosticSessions = mapOf("7E5" to "03") }
+
+        driver.requestPid("0x221802", "7E5")
+        now = 1_000
+        driver.requestPid("0x221802", "7E5")
+        now = 2_500
+        driver.requestPid("0x221802", "7E5")
+
+        assertEquals(
+            listOf("ATSH 7E5", "1003", "221802", "221802", "1003", "221802"),
+            transport.sentCommands,
+        )
+    }
+
+    @Test
+    fun `adapter without extended addressing fails the request instead of asking the wrong module`() = runTest {
+        val transport = FakeObdTransport()
+        transport.respondTo("ATCEA 07", "?")
+        val driver = Elm327Driver(transport)
+
+        val error = runCatching { driver.requestPid("0x22DDBC", "6F1:07") }.exceptionOrNull()
+
+        assertTrue(error is ObdTransportException)
+        assertTrue("22DDBC" !in transport.sentCommands)
+    }
+
+    @Test
     fun `requestPid returns decoded response bytes with the response framing stripped`() = runTest {
         val transport = FakeObdTransport()
         transport.respondTo("220102", "62 01 02 AA BB")

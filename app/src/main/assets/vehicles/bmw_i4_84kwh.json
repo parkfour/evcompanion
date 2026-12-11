@@ -1,0 +1,52 @@
+{
+  "name": "BMW i4",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car. Needs an adapter that supports CAN extended addressing (ATCEA); many ELM327 clones don't.",
+  "roles": {
+    "soc": [
+      "State of Charge Display"
+    ],
+    "motorSpeeds": [
+      "Drive Motor Speed Rear"
+    ]
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+    "minChargeCurrentAmps": 1.5,
+    "maxMotorRpm": 50,
+    "holdSeconds": 30
+  },
+  "chargerLimits": {
+    "maxDcKw": 205,
+    "maxAcKw": 11.0,
+    "networks": [
+      {
+        "match": "Tesla-only",
+        "exclude": true
+      }
+    ]
+  },
+  "ecus": [
+    {
+      "header": "6F1:07",
+      "name": "SME (Battery)",
+      "receiveFilter": "607",
+      "flowControl": true
+    },
+    {
+      "header": "6F1:60",
+      "name": "Instrument cluster",
+      "receiveFilter": "660",
+      "flowControl": true,
+      "pidIntervalsMs": {
+        "22D10D": 5000,
+        "22D112": 5000
+      }
+    },
+    {
+      "header": "6F1:1A",
+      "name": "Rear drive unit",
+      "receiveFilter": "61A",
+      "flowControl": true
+    }
+  ]
+}

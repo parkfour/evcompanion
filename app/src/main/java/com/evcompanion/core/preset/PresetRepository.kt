@@ -35,6 +35,7 @@ internal fun java.io.Reader.readCapped(limit: Int): String {
 
 private val BUNDLED_PRESET_NAMES = mapOf(
     "ioniq5_awd_77kwh" to "Hyundai IONIQ 5 AWD (E-GMP 800V)",
+    "ioniq5_rwd_77kwh" to "Hyundai IONIQ 5 RWD (E-GMP 800V)",
     "ioniq6_awd_77kwh" to "Hyundai IONIQ 6 AWD (E-GMP 800V)",
     "kia_ev6_awd_77kwh" to "Kia EV6 AWD (E-GMP 800V)",
     "kia_ev9_awd_99kwh" to "Kia EV9 AWD 99.8kWh (E-GMP 800V)",
@@ -42,9 +43,15 @@ private val BUNDLED_PRESET_NAMES = mapOf(
     "hyundai_kona_ev_64kwh" to "Hyundai Kona EV 64kWh (400V FWD)",
     "kia_niro_ev_64kwh" to "Kia Niro EV 64kWh (400V FWD)",
     "kia_soul_ev_64kwh" to "Kia Soul EV 64kWh (400V FWD)",
+    "hyundai_kona_ev_2024_65kwh" to "Hyundai Kona Electric 2024+ 65.4kWh (2nd gen)",
     "ford_mustang_mache" to "Ford Mustang Mach-E (Ford BECM)",
     "ford_f150_lightning" to "Ford F-150 Lightning (Ford BECM)",
     "vw_id4_82kwh" to "Volkswagen ID.4 82kWh (MEB Platform)",
+    "chevy_bolt_ev_65kwh" to "Chevrolet Bolt EV / EUV (2017-2023)",
+    "chevy_equinox_ev_85kwh" to "Chevrolet Equinox EV 85kWh (Ultium)",
+    "porsche_taycan_93kwh" to "Porsche Taycan (J1)",
+    "polestar_2_78kwh" to "Polestar 2 (needs 29-bit CAN adapter)",
+    "bmw_i4_84kwh" to "BMW i4 (needs ATCEA-capable adapter)",
     "generic_ev" to "Generic EV (standard SAE PIDs)",
 )
 

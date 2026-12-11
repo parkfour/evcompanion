@@ -267,6 +267,15 @@ phone and the Desktop Head Unit. Not yet submitted to Google Play for public dis
 No accounts, ads or analytics; vehicle data stays on the phone. See [PRIVACY.md](PRIVACY.md)
 (published at https://parkfour.com/apps/evcompanion/privacy.html).
 
+## Vehicle data sources
+
+The Kona Electric 2nd gen, Mach-E, F-150 Lightning, Bolt, Equinox EV, Taycan, Polestar 2 and i4
+presets (`app/src/main/assets/presets/` and `vehicles/`) are built from [OBDb](https://github.com/OBDb)
+signal sets with `tools/build_obdb_presets.sh`. Those files are adapted from OBDb and are licensed
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The other Hyundai/Kia/VW presets
+draw on [OVMS3](https://github.com/openvehicles/Open-Vehicle-Monitoring-System-3) and
+[JejuSoul's HKMC PIDs](https://github.com/JejuSoul/OBD-PIDs-for-HKMC-EVs).
+
 ## License
 
 Copyright Park Four, LLC. Licensed under the

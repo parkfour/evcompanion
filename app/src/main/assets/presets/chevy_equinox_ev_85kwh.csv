@@ -1,0 +1,22 @@
+Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
+~Chevrolet Equinox EV (2024+, 85 kWh, Ultium, 29-bit CAN)
+~Preset id: chevy_equinox_ev_85kwh
+~Signals from OBDb (https://github.com/OBDb), CC BY-SA 4.0
+000_State of Charge BMS,State of Cha,0x2227C6,(a*256+b)*100/65535,0,100,%,18DACBF1
+000_State of Charge Display,State of Cha,0x222B43,a*100/255,0,100,%,18DACBF1
+000_Battery Current,Battery Curr,0x222414,(Signed(a)*256+b)/20,-1000,1000,A,18DA17F1
+000_Battery DC Voltage,Battery DC V,0x222429,(a*256+b)/64,0,1023,V,18DA17F1
+002_Odometer,Odometer,0x22448F,(a*16777216+b*65536+c*256+d)/64,0,671088,km,18DA40F1
+000_Average Battery Pack Temperature,Average Batt,0x22434F,a-40,-40,215,C,18DA40F1
+001_Front left wheel speed,Front left w,0x224A7A,a,0,255,km/h,14DA28F1
+001_Front right wheel speed,Front right ,0x224A7A,b,0,255,km/h,14DA28F1
+001_Rear left wheel speed,Rear left wh,0x224A7A,c,0,255,km/h,14DA28F1
+001_Rear right wheel speed,Rear right w,0x224A7A,d,0,255,km/h,14DA28F1
+001_Tire Pressure Front Left,Tire Pressur,0x225005,((a*256+b)/16)*0.145038,0,594.066583125,psi,18DA40F1
+001_Tire Pressure Front Right,Tire Pressur,0x225006,((a*256+b)/16)*0.145038,0,594.066583125,psi,18DA40F1
+001_Tire Pressure Back Right,Tire Pressur,0x225007,((a*256+b)/16)*0.145038,0,594.066583125,psi,18DA40F1
+001_Tire Pressure Back Left,Tire Pressur,0x225008,((a*256+b)/16)*0.145038,0,594.066583125,psi,18DA40F1
+004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,
+000_Vehicle Speed,Speed,,(val{001_Front left wheel speed}+val{001_Front right wheel speed})/2,0,255,km/h,
+000_Battery Max Temperature,Batt Max,,val{000_Average Battery Pack Temperature},-40,80,C,
+000_Battery Min Temperature,Batt Min,,val{000_Average Battery Pack Temperature},-40,80,C,

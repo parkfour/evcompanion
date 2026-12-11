@@ -89,7 +89,10 @@ class DashboardConfigRepository(private val context: Context) {
         "ford_mustang_mache" -> "dashboards/ford_mustang_mache.json"
         "ford_f150_lightning" -> "dashboards/ford_f150_lightning.json"
         "vw_id4_82kwh" -> "dashboards/vw_id4_82kwh.json"
-        "ioniq5_awd_77kwh", "ioniq6_awd_77kwh", "kia_ev6_awd_77kwh" -> DEFAULT_ASSET_PATH
+        "chevy_bolt_ev_65kwh", "chevy_equinox_ev_85kwh", "porsche_taycan_93kwh", "polestar_2_78kwh",
+        "bmw_i4_84kwh" -> "dashboards/obdb_ev.json"
+        "ioniq5_awd_77kwh", "ioniq5_rwd_77kwh", "ioniq6_awd_77kwh", "kia_ev6_awd_77kwh",
+        "hyundai_kona_ev_2024_65kwh" -> DEFAULT_ASSET_PATH
         else -> null
     }
 

@@ -3,12 +3,35 @@ package com.evcompanion.core.vehicle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.evcompanion.core.preset.TorquePresetParser
 import org.junit.Test
 import java.io.File
 
 class VehicleProfileParserTest {
 
     private fun asset(name: String) = File("src/main/assets/vehicles/$name").readText()
+
+    @Test
+    fun `every bundled profile parses and its preset supplies SoC, current, voltage and speed`() {
+        val profiles = File("src/main/assets/vehicles").listFiles { f -> f.extension == "json" }.orEmpty()
+            .filter { File("src/main/assets/presets/${it.nameWithoutExtension}.csv").exists() }
+        assertTrue(profiles.size >= 18)
+        profiles.forEach { file ->
+            val id = file.nameWithoutExtension
+            val parsed = VehicleProfileParser.parse(file.readText())
+            assertTrue("$id: ${parsed.warnings}", parsed.warnings.isEmpty())
+            val preset = TorquePresetParser.parse(File("src/main/assets/presets/$id.csv").readText())
+            val names = preset.rows.map { it.name.lowercase() }
+            val roles = parsed.profile!!.roles
+            listOf("soc" to roles.soc, "packCurrent" to roles.packCurrent, "packVoltage" to roles.packVoltage, "speed" to roles.speed)
+                .forEach { (role, candidates) ->
+                    assertTrue(
+                        "$id: no preset row for $role $candidates",
+                        candidates.any { c -> names.any { it.contains(c.lowercase()) } },
+                    )
+                }
+        }
+    }
 
     @Test
     fun `bundled IONIQ 5 profile parses with no warnings and carries the car's quirks`() {

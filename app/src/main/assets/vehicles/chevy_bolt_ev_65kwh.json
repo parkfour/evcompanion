@@ -1,0 +1,51 @@
+{
+  "name": "Chevrolet Bolt EV / EUV",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car.",
+  "roles": {
+    "soc": [
+      "State of Charge Display"
+    ],
+    "motorSpeeds": []
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+    "minChargeCurrentAmps": 1.5,
+    "maxMotorRpm": 50,
+    "holdSeconds": 30
+  },
+  "chargerLimits": {
+    "maxDcKw": 55,
+    "maxAcKw": 7.2,
+    "networks": [
+      {
+        "match": "Tesla-only",
+        "exclude": true
+      }
+    ]
+  },
+  "ecus": [
+    {
+      "header": "7E4",
+      "name": "BECM (Battery)",
+      "pidIntervalsMs": {
+        "224349": 5000,
+        "22434A": 5000
+      }
+    },
+    {
+      "header": "7E1",
+      "name": "HPCM (Drive)"
+    },
+    {
+      "header": "7E0",
+      "name": "ECM",
+      "pidIntervalsMs": {
+        "22232C": 5000
+      }
+    },
+    {
+      "header": "7E2",
+      "name": "Body"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
+~Chevrolet Bolt EV / Bolt EUV (2017-2023, 60-65 kWh)
+~Preset id: chevy_bolt_ev_65kwh
+~Signals from OBDb (https://github.com/OBDb), CC BY-SA 4.0
+000_State of Charge Display,State of Cha,0x228334,a*100/255,0,100,%,7E4
+000_State of Charge BMS,State of Cha,0x2243AF,(a*256+b)*100/65535,0,100,%,7E4
+000_Battery Current,Battery Curr,0x222414,(Signed(a)*256+b)/20,-1638,1638,A,7E1
+000_Battery DC Voltage,Battery DC V,0x22432D,(a*256+b)*13/25,0,34078,V,7E4
+000_Vehicle Speed,Vehicle Spee,0x22000D,a,0,255,km/h,7E0
+000_Battery Max Temperature,Battery Max ,0x224349,a-40,-40,215,C,7E4
+000_Battery Min Temperature,Battery Min ,0x22434A,a-40,-40,215,C,7E4
+000_Outdoor Temperature,Outdoor Temp,0x22232C,a-40,-40,215,C,7E0
+000_Auxillary Battery Voltage,Auxillary Ba,0x221141,a/10,0,25.5,V,7E2
+004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,

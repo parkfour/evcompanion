@@ -1,0 +1,94 @@
+{
+ "source": "Ford-Mustang-Mach-E",
+ "year": 2023,
+ "title": "Ford Mustang Mach-E (2021+, Standard and Extended Range)\nPreset id: ford_mustang_mache",
+ "commands": [
+  "7E4:224801",
+  "7E4:224845",
+  "7E4:22480D",
+  "7E4:2248F9",
+  "7E4:22490C",
+  "7E4:224808",
+  "7E4:224848",
+  "7E4:2248FB",
+  "7E4:224852",
+  "7E0:221505",
+  "7E0:22DD01",
+  "7E2:22DD05",
+  "726:22402A",
+  "726:224028",
+  "7E6:221E2C",
+  "7E7:224821",
+  "726:222813",
+  "726:222814",
+  "726:222815",
+  "726:222816"
+ ],
+ "rename": {
+  "MACHE_HVBAT_SOC": "000_State of Charge BMS",
+  "MACHE_HVBAT_SOC_DISP": "000_State of Charge Display",
+  "MACHE_HVBAT_V": "000_Battery DC Voltage",
+  "MACHE_HVBAT_A": "000_Battery Current",
+  "MACHE_HVBAT_SOH": "000_State of Health",
+  "MACHE_T_RANGE_MAX": "000_Battery Max Temperature",
+  "MACHE_T_RANGE_MIN": "000_Battery Min Temperature",
+  "MACHE_T_RANGE_AVG": "000_Average Battery Pack Temperature",
+  "MACHE_HVBAT_KWH": "000_Battery Remaining Energy",
+  "MACHE_HVBAT_CHG_PWR_LIM": "000_Available Charge Power",
+  "MACHE_BAT_DCHG_POWER_LIM": "000_Available Discharge Power",
+  "MACHE_VSS_HD": "000_Vehicle Speed",
+  "MACHE_ODO_ECM": "002_Odometer",
+  "MACHE_AAT": "000_Outdoor Temperature",
+  "MACHE_12V_V": "000_Auxillary Battery Voltage",
+  "MACHE_12V_SOC": "000_Auxillary Battery SOC",
+  "MACHE_PRI_MOTOR_RPM": "000_Drive Motor Speed Rear",
+  "MACHE_SEC_MOTOR_RPM": "000_Drive Motor Speed Front",
+  "MACHE_TP_FL": "001_Tire Pressure Front Left",
+  "MACHE_TP_FR": "001_Tire Pressure Front Right",
+  "MACHE_TP_RL": "001_Tire Pressure Back Left",
+  "MACHE_TP_RR": "001_Tire Pressure Back Right"
+ },
+ "skip": [
+  "MACHE_T_RANGE"
+ ],
+ "ecuNames": {
+  "7E4": "BECM (Battery)",
+  "7E0": "PCM",
+  "7E2": "SOBDM (Charger)",
+  "726": "BCM (Body)",
+  "7E6": "Primary motor",
+  "7E7": "Secondary motor"
+ },
+ "extraRows": [
+  "004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,"
+ ],
+ "vehicle": {
+  "name": "Ford Mustang Mach-E",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car.",
+  "roles": {
+   "soc": [
+    "State of Charge Display"
+   ],
+   "motorSpeeds": [
+    "Drive Motor Speed Rear",
+    "Drive Motor Speed Front"
+   ]
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+   "minChargeCurrentAmps": 1.5,
+   "maxMotorRpm": 50,
+   "holdSeconds": 30
+  },
+  "chargerLimits": {
+   "maxDcKw": 150,
+   "maxAcKw": 11.5,
+   "networks": [
+    {
+     "match": "Tesla-only",
+     "exclude": true
+    }
+   ]
+  }
+ }
+}

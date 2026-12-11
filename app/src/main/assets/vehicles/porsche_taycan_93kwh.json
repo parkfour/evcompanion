@@ -1,0 +1,67 @@
+{
+  "name": "Porsche Taycan",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car. The BMS (7E5) needs the extended diagnostic session for pack current.",
+  "roles": {
+    "soc": [
+      "State of Charge Display"
+    ],
+    "motorSpeeds": []
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+    "minChargeCurrentAmps": 1.5,
+    "maxMotorRpm": 50,
+    "holdSeconds": 30
+  },
+  "chargerLimits": {
+    "maxDcKw": 270,
+    "maxAcKw": 9.6,
+    "networks": [
+      {
+        "match": "Tesla-only",
+        "exclude": true
+      }
+    ]
+  },
+  "ecus": [
+    {
+      "header": "7E0",
+      "name": "VCU",
+      "pidIntervalsMs": {
+        "221004": 5000
+      }
+    },
+    {
+      "header": "7E5",
+      "name": "BMS (Battery)",
+      "diagnosticSession": "03",
+      "pidIntervalsMs": {
+        "2251E0": 30000
+      }
+    },
+    {
+      "header": "714",
+      "name": "Cluster",
+      "receiveFilter": "77E",
+      "flowControl": true,
+      "pidIntervalsMs": {
+        "2202BD": 30000
+      }
+    },
+    {
+      "header": "710",
+      "name": "Gateway",
+      "receiveFilter": "77A",
+      "flowControl": true,
+      "pidIntervalsMs": {
+        "222A07": 5000
+      }
+    },
+    {
+      "header": "744",
+      "name": "Charger",
+      "receiveFilter": "7AE",
+      "flowControl": true
+    }
+  ]
+}

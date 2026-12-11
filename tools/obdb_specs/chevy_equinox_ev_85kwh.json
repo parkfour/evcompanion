@@ -1,0 +1,68 @@
+{
+ "source": "Chevrolet-Equinox-EV",
+ "year": 2024,
+ "title": "Chevrolet Equinox EV (2024+, 85 kWh, Ultium, 29-bit CAN)\nPreset id: chevy_equinox_ev_85kwh",
+ "commands": [
+  "DACB:2227C6",
+  "DACB:222B43",
+  "DA17:222414",
+  "DA17:222429",
+  "DA40:22448F",
+  "DA40:22434F",
+  "DA28:224A7A",
+  "DA40:225005",
+  "DA40:225006",
+  "DA40:225007",
+  "DA40:225008"
+ ],
+ "rename": {
+  "EQUINOXEV_SOC_HD": "000_State of Charge BMS",
+  "EQUINOXEV_SOC": "000_State of Charge Display",
+  "EQUINOXEV_HVBAT_C": "000_Battery Current",
+  "EQUINOXEV_HVBAT_NOM_V": "000_Battery DC Voltage",
+  "EQUINOXEV_ODO": "002_Odometer",
+  "EQUINOXEV_HVBAT_T": "000_Average Battery Pack Temperature",
+  "EQUINOXEV_TP_FL": "001_Tire Pressure Front Left",
+  "EQUINOXEV_TP_FR": "001_Tire Pressure Front Right",
+  "EQUINOXEV_TP_RL": "001_Tire Pressure Back Left",
+  "EQUINOXEV_TP_RR": "001_Tire Pressure Back Right"
+ },
+ "ecuNames": {
+  "18DACBF1": "BECM (Battery)",
+  "18DA17F1": "Drive motor controller",
+  "18DA40F1": "BCM (Body)",
+  "14DA28F1": "EBCM (Brakes)"
+ },
+ "extraRows": [
+  "004_CALC Battery Power,Power,,val{000_Battery DC Voltage}*val{000_Battery Current}/1000,-400,400,kW,",
+  "000_Vehicle Speed,Speed,,(val{001_Front left wheel speed}+val{001_Front right wheel speed})/2,0,255,km/h,",
+  "000_Battery Max Temperature,Batt Max,,val{000_Average Battery Pack Temperature},-40,80,C,",
+  "000_Battery Min Temperature,Batt Min,,val{000_Average Battery Pack Temperature},-40,80,C,"
+ ],
+ "vehicle": {
+  "name": "Chevrolet Equinox EV",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car. Pack voltage is the BMS's nominal reading and speed is the front-wheel average, so power and speed are approximate.",
+  "roles": {
+   "soc": [
+    "State of Charge Display"
+   ],
+   "motorSpeeds": []
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+   "minChargeCurrentAmps": 1.5,
+   "maxMotorRpm": 50,
+   "holdSeconds": 30
+  },
+  "chargerLimits": {
+   "maxDcKw": 150,
+   "maxAcKw": 11.5,
+   "networks": [
+    {
+     "match": "Tesla-only",
+     "exclude": true
+    }
+   ]
+  }
+ }
+}

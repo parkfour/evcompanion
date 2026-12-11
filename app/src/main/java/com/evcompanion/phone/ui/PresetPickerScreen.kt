@@ -296,60 +296,18 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                                 )
                             }
 
-                            val egmpPresets = presets.filter { it.id in listOf("ioniq5_awd_77kwh", "ioniq6_awd_77kwh", "kia_ev6_awd_77kwh", "kia_ev9_awd_99kwh", "genesis_gv60_awd") }
-                            val hyundai400vPresets = presets.filter { it.id in listOf("hyundai_kona_ev_64kwh", "kia_niro_ev_64kwh", "kia_soul_ev_64kwh") }
-                            val fordPresets = presets.filter { it.id in listOf("ford_mustang_mache", "ford_f150_lightning") }
-                            val vwPresets = presets.filter { it.id in listOf("vw_id4_82kwh") }
-                            val genericPresets = presets.filter { it.id == "generic_ev" }
-                            val userPresets = presets.filter { it.id !in (egmpPresets + hyundai400vPresets + fordPresets + vwPresets + genericPresets).map { p -> p.id } }
+                            val grouped = PRESET_GROUPS.map { (title, ids) -> title to presets.filter { it.id in ids } }
+                            val groupedIds = PRESET_GROUPS.flatMap { it.second }.toSet()
+                            val userPresets = presets.filter { it.id !in groupedIds }
 
-                            if (egmpPresets.isNotEmpty()) {
+                            grouped.filter { it.second.isNotEmpty() }.forEachIndexed { i, (title, group) ->
+                                if (i > 0) HorizontalDivider()
                                 DropdownMenuItem(
-                                    text = { Text("US E-GMP Platform (800V)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
+                                    text = { Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
                                     onClick = {},
                                     enabled = false,
                                 )
-                                egmpPresets.forEach { renderPresetItem(it) }
-                            }
-
-                            if (hyundai400vPresets.isNotEmpty()) {
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Hyundai / Kia 400V (FWD)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
-                                    onClick = {},
-                                    enabled = false,
-                                )
-                                hyundai400vPresets.forEach { renderPresetItem(it) }
-                            }
-
-                            if (fordPresets.isNotEmpty()) {
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Ford (Mustang Mach-E / Lightning)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
-                                    onClick = {},
-                                    enabled = false,
-                                )
-                                fordPresets.forEach { renderPresetItem(it) }
-                            }
-
-                            if (vwPresets.isNotEmpty()) {
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Volkswagen (MEB Platform)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
-                                    onClick = {},
-                                    enabled = false,
-                                )
-                                vwPresets.forEach { renderPresetItem(it) }
-                            }
-
-                            if (genericPresets.isNotEmpty()) {
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Standard SAE / Generic", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
-                                    onClick = {},
-                                    enabled = false,
-                                )
-                                genericPresets.forEach { renderPresetItem(it) }
+                                group.forEach { renderPresetItem(it) }
                             }
 
                             if (userPresets.isNotEmpty()) {
@@ -895,3 +853,18 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
         )
     }
 }
+
+/** Picker sections: heading -> bundled preset ids, in display order. Anything else is "Imported". */
+private val PRESET_GROUPS = listOf(
+    "US E-GMP Platform (800V)" to listOf(
+        "ioniq5_awd_77kwh", "ioniq5_rwd_77kwh", "ioniq6_awd_77kwh", "kia_ev6_awd_77kwh", "kia_ev9_awd_99kwh", "genesis_gv60_awd",
+    ),
+    "Hyundai / Kia 400V (FWD)" to listOf(
+        "hyundai_kona_ev_64kwh", "hyundai_kona_ev_2024_65kwh", "kia_niro_ev_64kwh", "kia_soul_ev_64kwh",
+    ),
+    "Ford (Mustang Mach-E / Lightning)" to listOf("ford_mustang_mache", "ford_f150_lightning"),
+    "Chevrolet" to listOf("chevy_bolt_ev_65kwh", "chevy_equinox_ev_85kwh"),
+    "Volkswagen / Porsche" to listOf("vw_id4_82kwh", "porsche_taycan_93kwh"),
+    "Polestar / BMW (special adapters)" to listOf("polestar_2_78kwh", "bmw_i4_84kwh"),
+    "Standard SAE / Generic" to listOf("generic_ev"),
+)

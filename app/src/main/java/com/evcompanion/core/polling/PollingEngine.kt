@@ -105,11 +105,16 @@ class PollingEngine(
 
     fun setVehicleProfile(profile: VehicleProfile) {
         _vehicleProfile.value = profile
-        driver?.receiveFilters = receiveFilters()
+        driver?.let(::applyEcuLinks)
     }
 
-    private fun receiveFilters(): Map<String, String> =
-        _vehicleProfile.value.ecus.mapNotNull { e -> e.receiveFilter?.let { e.header to it } }.toMap()
+    /** Hands the driver the profile's per-ECU addressing quirks (receive filters, flow control). */
+    private fun applyEcuLinks(driver: Elm327Driver) {
+        val ecus = _vehicleProfile.value.ecus
+        driver.receiveFilters = ecus.mapNotNull { e -> e.receiveFilter?.let { e.header to it.uppercase() } }.toMap()
+        driver.flowControlHeaders = ecus.filter { it.flowControl }.map { it.header }.toSet()
+        driver.diagnosticSessions = ecus.mapNotNull { e -> e.diagnosticSession?.let { e.header to it } }.toMap()
+    }
 
     private var transport: ObdTransport? = null
     private var driver: Elm327Driver? = null
@@ -241,7 +246,7 @@ class PollingEngine(
                     transport?.disconnect()
                     val newTransport = transportFactory.create(deviceAddress)
                     transport = newTransport
-                    driver = Elm327Driver(newTransport).also { it.receiveFilters = receiveFilters() }
+                    driver = Elm327Driver(newTransport).also(::applyEcuLinks)
 
                     connectionForwardingJob?.cancel()
                     connectionForwardingJob = scope.launch {

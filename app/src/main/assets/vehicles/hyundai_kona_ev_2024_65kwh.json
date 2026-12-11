@@ -1,0 +1,60 @@
+{
+  "name": "Hyundai Kona Electric (2nd gen)",
+  "notes": "Built from OBDb with tools/obdb_to_preset.py; not yet tested in a car.",
+  "roles": {
+    "soc": [
+      "State of Charge Display"
+    ],
+    "motorSpeeds": [
+      "Drive Motor Speed Front"
+    ]
+  },
+  "packCurrentPositiveIsDischarge": true,
+  "charging": {
+    "minChargeCurrentAmps": 1.5,
+    "maxMotorRpm": 50,
+    "holdSeconds": 30
+  },
+  "chargerLimits": {
+    "maxDcKw": 100,
+    "maxAcKw": 10.9,
+    "networks": [
+      {
+        "match": "Tesla-only",
+        "exclude": true
+      }
+    ]
+  },
+  "ecus": [
+    {
+      "header": "7E4",
+      "name": "BMS (Battery)"
+    },
+    {
+      "header": "7E2",
+      "name": "MCU (Motor)"
+    },
+    {
+      "header": "7C6",
+      "name": "IBU (Odometer)",
+      "pidIntervalsMs": {
+        "22B002": 5000
+      }
+    },
+    {
+      "header": "7B3",
+      "name": "FATC (Climate)"
+    },
+    {
+      "header": "7E5",
+      "name": "VCU (Vehicle Control)"
+    },
+    {
+      "header": "7A0",
+      "name": "TPMS (Tires)",
+      "pidIntervalsMs": {
+        "22C00B": 15000
+      }
+    }
+  ]
+}
