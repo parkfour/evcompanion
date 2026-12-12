@@ -6,11 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.bluetooth.BluetoothDevice
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -19,11 +16,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.evcompanion.App
 import com.evcompanion.core.debug.DebugFileLogger
+import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.obd.ReplayObdTransport
 import com.evcompanion.phone.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -36,6 +36,9 @@ class ObdPollingService : Service() {
 
     private val serviceJob = Job()
     private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
+    private val container get() = (application as App).container
+    private var notificationJob: Job? = null
+    private var waitForCarJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,41 +53,44 @@ class ObdPollingService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                (application as App).container.pollingEngine.connectAsync(address)
+                container.pollingEngine.connectAsync(address)
+                waitForCarJob?.cancel()
+                waitForCarJob = if (intent.getBooleanExtra(EXTRA_WAIT_FOR_CAR, false)) stopUnlessInCar() else null
+                // Automatic starts never get here while paused, so this one was asked for.
+                serviceScope.launch { container.lastObdDeviceRepository.setAutoConnectPaused(false) }
                 // A replay feeds recorded sensor packets itself - live sensors would clash with them.
-                val sensorHub = (application as App).container.sensorHub
+                val sensorHub = container.sensorHub
                 if (address.startsWith(ReplayObdTransport.ADDRESS_PREFIX)) sensorHub.stop() else sensorHub.start()
             }
             ACTION_DISCONNECT -> {
+                waitForCarJob?.cancel()
                 serviceScope.launch {
-                    runCatching { (application as App).container.pollingEngine.disconnect() }
-                    (application as App).container.sensorHub.stop()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    container.lastObdDeviceRepository.setAutoConnectPaused(true)
+                    shutDown()
                 }
             }
         }
         return START_NOT_STICKY
     }
 
-    // Any Bluetooth link coming up (the car's head unit / Android Auto when the car turns on)
-    // means the adapter is probably awake again, so retry it if we'd given up.
-    private val btLinkReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            (application as App).container.pollingEngine.retryIfGaveUp()
-        }
+    private suspend fun shutDown() {
+        notificationJob?.cancel()
+        runCatching { container.pollingEngine.disconnect() }
+        container.sensorHub.stop()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
-    override fun onCreate() {
-        super.onCreate()
-        // Exported: sent by the Bluetooth process, and it's a protected broadcast so apps can't spoof it.
-        ContextCompat.registerReceiver(
-            this, btLinkReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED), ContextCompat.RECEIVER_EXPORTED,
-        )
+    /** Started on a hunch (a hands-free device linked): stop again if neither car nor adapter shows up. */
+    private fun stopUnlessInCar() = serviceScope.launch {
+        delay(WAIT_FOR_CAR_MILLIS)
+        val engine = container.pollingEngine
+        if (engine.carConnected || engine.connectionState.value is ObdConnectionState.Connected) return@launch
+        DebugFileLogger.i(TAG, "No Android Auto and no adapter - stopping until the car is back")
+        shutDown()
     }
 
     override fun onDestroy() {
-        unregisterReceiver(btLinkReceiver)
         serviceJob.cancel()
         super.onDestroy()
     }
@@ -96,24 +102,35 @@ class ObdPollingService : Service() {
             NotificationChannel(CHANNEL_ID, "OBD connection", NotificationManager.IMPORTANCE_LOW)
         )
 
-        val openAppIntent = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("EV Companion")
-            .setContentText("Connected to OBD adapter")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentIntent(openAppIntent)
-            .setOngoing(true)
-            .build()
-
+        val notification = buildNotification(container.pollingEngine.connectionState.value)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+
+        notificationJob?.cancel()
+        notificationJob = serviceScope.launch {
+            container.pollingEngine.connectionState
+                .distinctUntilChanged { a, b -> statusText(a) == statusText(b) }
+                .collect { manager.notify(NOTIFICATION_ID, buildNotification(it)) }
+        }
+    }
+
+    private fun buildNotification(state: ObdConnectionState): Notification {
+        val openAppIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("EV Companion")
+            .setContentText(statusText(state))
+            .setOnlyAlertOnce(true)
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentIntent(openAppIntent)
+            .setOngoing(true)
+            .build()
     }
 
     companion object {
@@ -123,6 +140,15 @@ class ObdPollingService : Service() {
         private const val ACTION_CONNECT = "com.evcompanion.action.CONNECT"
         private const val ACTION_DISCONNECT = "com.evcompanion.action.DISCONNECT"
         private const val EXTRA_DEVICE_ADDRESS = "device_address"
+        private const val EXTRA_WAIT_FOR_CAR = "wait_for_car"
+        private const val WAIT_FOR_CAR_MILLIS = 2 * 60_000L
+
+        private fun statusText(state: ObdConnectionState): String = when (state) {
+            ObdConnectionState.Connected -> "Connected to OBD adapter"
+            ObdConnectionState.Connecting, ObdConnectionState.Initializing -> "Connecting to OBD adapter"
+            ObdConnectionState.Disconnected -> "Looking for OBD adapter"
+            is ObdConnectionState.Error -> "OBD adapter not responding"
+        }
 
         fun hasBluetoothPermission(context: Context): Boolean {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -135,7 +161,8 @@ class ObdPollingService : Service() {
             }
         }
 
-        fun start(context: Context, deviceAddress: String) {
+        /** [waitForCar]: stop again after a couple of minutes unless Android Auto or the adapter turns up. */
+        fun start(context: Context, deviceAddress: String, waitForCar: Boolean = false) {
             if (!hasBluetoothPermission(context)) {
                 DebugFileLogger.w(TAG, "Cannot start ObdPollingService: BLUETOOTH_CONNECT permission not granted yet")
                 return
@@ -143,6 +170,7 @@ class ObdPollingService : Service() {
             val intent = Intent(context, ObdPollingService::class.java)
                 .setAction(ACTION_CONNECT)
                 .putExtra(EXTRA_DEVICE_ADDRESS, deviceAddress)
+                .putExtra(EXTRA_WAIT_FOR_CAR, waitForCar)
             // The process can now be started by a background bind (EvTelemetryBroadcastService),
             // where Android 12+ refuses foreground-service starts - log instead of crashing.
             try {

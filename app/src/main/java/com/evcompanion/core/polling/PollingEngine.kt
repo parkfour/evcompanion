@@ -18,6 +18,7 @@ import com.evcompanion.core.preset.Preset
 import com.evcompanion.core.preset.PresetEvaluator
 import com.evcompanion.core.preset.QueryGroup
 import com.evcompanion.core.vehicle.VehicleProfile
+import com.evcompanion.ipc.EvTelemetryBroadcastService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -127,6 +128,17 @@ class PollingEngine(
     private var pollJob: Job? = null
     private var connectJob: Job? = null
     private var lastDeviceAddress: String? = null
+
+    /** Android Auto is connected: [connect] then keeps trying instead of giving up - set by AppContainer. */
+    @Volatile
+    var carConnected = false
+
+    /** [connect] is waiting to see data - see [keepAliveGroups]. */
+    @Volatile
+    private var checkingData = false
+
+    /** A connection attempt (or the wait before the next one) is running. */
+    val isConnecting: Boolean get() = connectJob?.isActive == true
 
     // Group-level next poll timestamp tracking (epoch ms)
     private val nextPollAt = mutableMapOf<QueryGroup, Long>()
@@ -241,7 +253,17 @@ class PollingEngine(
         try {
             lastDeviceAddress = deviceAddress
             setObdValues(emptyMap())
-            repeat(MAX_CONNECT_ATTEMPTS) { attempt ->
+            val isReplay = deviceAddress.startsWith(com.evcompanion.core.obd.ReplayObdTransport.ADDRESS_PREFIX)
+            var attempt = 0
+            while (attempt < MAX_CONNECT_ATTEMPTS || (carConnected && !isReplay)) {
+                if (attempt >= MAX_CONNECT_ATTEMPTS) {
+                    // In the car, so the adapter may just be slow to wake - but pace it, in case
+                    // this car has no adapter at all.
+                    releaseTransport("Adapter not responding - still trying")
+                    delay(IN_CAR_RETRY_MILLIS)
+                    if (!carConnected) break
+                }
+                attempt++
                 try {
                     transport?.disconnect()
                     val newTransport = transportFactory.create(deviceAddress)
@@ -257,30 +279,37 @@ class PollingEngine(
                     driver?.initialize()
                     ensurePolling()
 
-                    val gotData = withTimeoutOrNull(DATA_TIMEOUT_MILLIS) { _obdValues.first { it.isNotEmpty() } } != null
+                    checkingData = true
+                    val gotData = try {
+                        withTimeoutOrNull(DATA_TIMEOUT_MILLIS) { _obdValues.first { it.isNotEmpty() } } != null
+                    } finally {
+                        checkingData = false
+                    }
                     if (gotData) {
                         // A replay isn't a real adapter - don't auto-"reconnect" to it next launch.
-                        if (!deviceAddress.startsWith(com.evcompanion.core.obd.ReplayObdTransport.ADDRESS_PREFIX)) {
-                            lastDeviceRepository?.save(deviceAddress)
-                        }
+                        if (!isReplay) lastDeviceRepository?.save(deviceAddress)
                         return
                     }
-                    DebugFileLogger.w(TAG, "connect($deviceAddress): no data within ${DATA_TIMEOUT_MILLIS}ms (attempt ${attempt + 1}/$MAX_CONNECT_ATTEMPTS) - retrying")
+                    DebugFileLogger.w(TAG, "connect($deviceAddress): no data within ${DATA_TIMEOUT_MILLIS}ms (attempt $attempt/$MAX_CONNECT_ATTEMPTS) - retrying")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    DebugFileLogger.w(TAG, "connect($deviceAddress) attempt ${attempt + 1}/$MAX_CONNECT_ATTEMPTS failed: ${e.message}")
+                    DebugFileLogger.w(TAG, "connect($deviceAddress) attempt $attempt/$MAX_CONNECT_ATTEMPTS failed: ${e.message}")
                 }
             }
-            connectionForwardingJob?.cancel()
-            transport?.disconnect()
-            transport = null
-            driver = null
-            _connectionState.value = ObdConnectionState.Error("No data after $MAX_CONNECT_ATTEMPTS attempts")
-            DebugFileLogger.e(TAG, "connect($deviceAddress): giving up after $MAX_CONNECT_ATTEMPTS attempts with no data")
+            releaseTransport("No data after $attempt attempts")
+            DebugFileLogger.e(TAG, "connect($deviceAddress): giving up after $attempt attempts with no data")
         } finally {
             connectionLock.unlock()
         }
+    }
+
+    private suspend fun releaseTransport(error: String) {
+        connectionForwardingJob?.cancel()
+        transport?.disconnect()
+        transport = null
+        driver = null
+        _connectionState.value = ObdConnectionState.Error(error)
     }
 
     /**
@@ -409,6 +438,23 @@ class PollingEngine(
         }
     }
 
+    /**
+     * With no screen or companion app asking for anything, still polls the state of charge while
+     * [connect] checks for data and while we're in the car. Without it a background connection
+     * gets no data, so a good adapter looks dead, and a later drop goes unnoticed. Nothing once
+     * Android Auto is gone, so a parked car isn't kept awake.
+     */
+    private fun keepAliveGroups(preset: Preset): Map<QueryGroup, Long> {
+        if (!checkingData && !carConnected) return emptyMap()
+        val name = EvTelemetryBroadcastService.resolveRow(preset.rows.map { it.name }, _vehicleProfile.value.roles.soc)
+        val groups = name?.let { getActiveQueryGroups(preset, emptySet(), emptySet(), emptySet(), setOf(it)) }.orEmpty()
+        return groups.ifEmpty {
+            preset.queryGroups.firstOrNull()
+                ?.let { mapOf(it to maxOf(SLOW_POLL_INTERVAL_MILLIS, minimumSafeInterval(it.header, it.modeAndPid))) }
+                .orEmpty()
+        }
+    }
+
     /** Maps all active subscriptions to their query groups and effective poll intervals in ms. */
     private fun getActiveQueryGroups(
         preset: Preset,
@@ -471,14 +517,13 @@ class PollingEngine(
                 mediumNames = mediumNameSubscriberCounts.keys.toSet()
                 slowNames = slowNameSubscriberCounts.keys.toSet()
             }
-            if (preset == null || currentDriver == null ||
-                (categories.isEmpty() && names.isEmpty() && mediumNames.isEmpty() && slowNames.isEmpty())
-            ) {
+            if (preset == null || currentDriver == null) {
                 delay(pollIntervalMillis)
                 continue
             }
 
             val activeGroups = getActiveQueryGroups(preset, categories, names, mediumNames, slowNames)
+                .ifEmpty { keepAliveGroups(preset) }
             if (activeGroups.isEmpty()) {
                 delay(pollIntervalMillis)
                 continue
@@ -636,6 +681,7 @@ class PollingEngine(
         private const val TAG = "PollingEngine"
         private const val MAX_CONNECT_ATTEMPTS = 5
         private const val DATA_TIMEOUT_MILLIS = 8000L
+        private const val IN_CAR_RETRY_MILLIS = 30_000L
         const val FAST_POLL_INTERVAL_MILLIS = 150L
         const val MEDIUM_POLL_INTERVAL_MILLIS = 2000L
         const val SLOW_POLL_INTERVAL_MILLIS = 8000L

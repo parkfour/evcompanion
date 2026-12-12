@@ -1,8 +1,10 @@
 package com.evcompanion
 
 import android.content.Context
+import androidx.car.app.connection.CarConnection
 import com.evcompanion.core.bluetooth.BluetoothDeviceRepository
 import com.evcompanion.core.bluetooth.LastObdDeviceRepository
+import com.evcompanion.core.debug.DebugFileLogger
 import com.evcompanion.core.dashboard.DashboardConfigRepository
 import com.evcompanion.core.location.VehicleLocationProvider
 import com.evcompanion.core.obd.ObdConnectionState
@@ -20,6 +22,7 @@ import com.evcompanion.ipc.ChargeHoldStore
 import com.evcompanion.ipc.EvTelemetryBroadcastService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
@@ -83,10 +86,15 @@ class AppContainer(private val context: Context) {
             }
         }
 
-        // Reconnect to whatever adapter last actually worked, so the driver doesn't have to
-        // re-pick it from the Connect screen every drive. The Connect screen still lets them stop
-        // this (or any) attempt and pick a different device - see PollingEngine.disconnect.
-        reconnectLastDeviceIfPermitted()
+        // Android Auto connecting = we're in the car, whether or not our app gets opened there.
+        // (Not simply on process start: Bluetooth wake-ups start the process too - see
+        // CarBluetoothReceiver.) Runs on the main thread, as observeForever needs.
+        CarConnection(context).type.observeForever { type ->
+            val inCar = type != CarConnection.CONNECTION_TYPE_NOT_CONNECTED
+            if (inCar != pollingEngine.carConnected) DebugFileLogger.i("CarConnection", "Android Auto connected=$inCar")
+            pollingEngine.carConnected = inCar
+            if (inCar && !pollingEngine.isConnecting) reconnectLastDeviceIfPermitted()
+        }
 
         // Keep the held charge current even with no telemetry subscriber: a drive taken with the
         // planner closed must not leave it the last SoC from whenever the planner was last open.
@@ -98,14 +106,22 @@ class AppContainer(private val context: Context) {
         }
     }
 
-    fun reconnectLastDeviceIfPermitted() {
-        if (!ObdPollingService.hasBluetoothPermission(context)) return
+    /**
+     * Reconnects to whatever adapter last actually worked, so the driver doesn't have to re-pick
+     * it every drive. Not if they disconnected it themselves. [waitForCar]: only a guess that
+     * we're in the car - see [ObdPollingService.start].
+     */
+    fun reconnectLastDeviceIfPermitted(waitForCar: Boolean = false): Job? {
+        if (!ObdPollingService.hasBluetoothPermission(context)) return null
         // Error = the last attempt gave up (adapter asleep after the previous drive): try again.
         val state = pollingEngine.connectionState.value
-        if (state !is ObdConnectionState.Disconnected && state !is ObdConnectionState.Error) return
-        appScope.launch {
-            lastObdDeviceRepository.lastDeviceAddress.first()?.let { address ->
-                ObdPollingService.start(context, address)
+        if (state !is ObdConnectionState.Disconnected && state !is ObdConnectionState.Error) return null
+        return appScope.launch {
+            lastObdDeviceRepository.autoConnectAddress.first()?.let { address ->
+                ObdPollingService.start(context, address, waitForCar)
+                // Started in the background, no screen has loaded these - and without a preset
+                // there is nothing to ask the car for.
+                if (presetRepository.presets.value.isEmpty()) presetRepository.reload()
             }
         }
     }

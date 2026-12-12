@@ -1,6 +1,7 @@
 package com.evcompanion.core.polling
 
 import com.evcompanion.core.obd.FakeObdTransport
+import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.obd.ObdTransport
 import com.evcompanion.core.obd.ObdTransportFactory
 import com.evcompanion.core.preset.PidRow
@@ -210,6 +211,90 @@ class PollingEngineTest {
         val values = engine.values.first { it.containsKey("Motor RPM Front") }
         assertEquals(1000.0, values["Motor RPM Front"]?.value ?: 0.0, 0.001)
         engine.disconnect()
+    }
+
+    private class DeadTransport : ObdTransport by FakeObdTransport() {
+        var attempts = 0
+        override suspend fun connect(deviceAddress: String) {
+            attempts++
+            throw java.io.IOException("adapter asleep")
+        }
+    }
+
+    @Test
+    fun `connects with nothing subscribed and only keeps polling while in the car`() = runTest {
+        val transport = FakeObdTransport()
+        transport.respondTo("220101", "62 01 01 01 F4")
+        val engine = PollingEngine(TestTransportFactory(transport), backgroundScope, timeProvider = { testScheduler.currentTime })
+        fun polls() = transport.sentCommands.count { it == "220101" }
+        engine.setActivePreset(testPreset())
+        engine.carConnected = true
+        engine.connectAsync("00:11:22:33:44:55")
+        advanceTimeBy(60_000)
+
+        assertEquals(ObdConnectionState.Connected, engine.connectionState.value)
+        assertTrue(!engine.isConnecting)
+        assertTrue("polled ${polls()} times", polls() in 7..9) // slow tier: every 8 s
+
+        engine.carConnected = false
+        runCurrent()
+        val before = polls()
+        advanceTimeBy(60_000)
+        assertEquals(before, polls())
+        engine.disconnect()
+    }
+
+    @Test
+    fun `connects in the background without a car too`() = runTest {
+        val transport = FakeObdTransport()
+        transport.respondTo("220101", "62 01 01 01 F4")
+        val engine = PollingEngine(TestTransportFactory(transport), backgroundScope, timeProvider = { testScheduler.currentTime })
+        engine.setActivePreset(testPreset())
+        engine.connectAsync("00:11:22:33:44:55")
+        advanceTimeBy(60_000)
+        assertEquals(ObdConnectionState.Connected, engine.connectionState.value)
+        assertEquals(1, transport.sentCommands.count { it == "220101" })
+        engine.disconnect()
+    }
+
+    @Test
+    fun `gives up on a silent adapter when not connected to a car`() = runTest {
+        val transport = DeadTransport()
+        val engine = PollingEngine(TestTransportFactory(transport), backgroundScope)
+        engine.connectAsync("00:11:22:33:44:55")
+        advanceTimeBy(600_000)
+        assertEquals(5, transport.attempts)
+        assertTrue(engine.connectionState.value is ObdConnectionState.Error)
+        assertTrue(!engine.isConnecting)
+    }
+
+    @Test
+    fun `keeps trying while the car is connected and stops once it is gone`() = runTest {
+        val transport = DeadTransport()
+        val engine = PollingEngine(TestTransportFactory(transport), backgroundScope)
+        engine.carConnected = true
+        engine.connectAsync("00:11:22:33:44:55")
+        advanceTimeBy(301_000)
+        assertEquals(15, transport.attempts) // 5 straight away, then one every 30 s
+        assertTrue(engine.isConnecting)
+
+        engine.carConnected = false
+        advanceTimeBy(600_000)
+        assertEquals(15, transport.attempts)
+        assertTrue(!engine.isConnecting)
+    }
+
+    @Test
+    fun `disconnect stops the retries even while the car is connected`() = runTest {
+        val transport = DeadTransport()
+        val engine = PollingEngine(TestTransportFactory(transport), backgroundScope)
+        engine.carConnected = true
+        engine.connectAsync("00:11:22:33:44:55")
+        advanceTimeBy(1_000)
+        engine.disconnect()
+        advanceTimeBy(600_000)
+        assertEquals(5, transport.attempts)
+        assertEquals(ObdConnectionState.Disconnected, engine.connectionState.value)
     }
 
     @Test

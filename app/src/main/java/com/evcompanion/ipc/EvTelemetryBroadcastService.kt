@@ -56,6 +56,12 @@ class EvTelemetryBroadcastService : Service() {
     @Volatile private var chargingDetector = ChargingDetector()
     private var detectorProfile: VehicleProfile? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        // The planner opening is as good a sign as our own app opening.
+        (application as App).container.reconnectLastDeviceIfPermitted()
+    }
+
     private val binder = object : IEvTelemetryService.Stub() {
         override fun registerCallback(callback: IEvTelemetryCallback?) {
             if (callback == null || !callbacks.register(callback)) return

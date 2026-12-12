@@ -34,6 +34,7 @@ object DebugFileLogger {
     private const val PREFS = "debug_prefs"
     private const val ENABLED_KEY = "debug_features_enabled"
     private const val DEFAULT_ENABLED = true
+    private const val TINY_LOG_BYTES = 4096L
 
     private val _enabled = MutableStateFlow(DEFAULT_ENABLED)
     /**
@@ -135,11 +136,15 @@ object DebugFileLogger {
         }
     }
 
-    /** Keeps at most the last few runs' logs so a long debugging session doesn't fill up storage unbounded. */
-    private fun trimOldLogs(dir: File, keep: Int = 5) {
-        dir.listFiles { f -> f.name.startsWith("obd_debug_") }
-            ?.sortedByDescending { it.lastModified() }
-            ?.drop(keep)
-            ?.forEach { it.delete() }
+    /**
+     * Keeps at most the last few runs' logs so a long debugging session doesn't fill up storage
+     * unbounded. Near-empty logs are counted apart: a Bluetooth wake-up (CarBluetoothReceiver)
+     * starts a run that logs next to nothing, and those mustn't push out real drives.
+     */
+    internal fun trimOldLogs(dir: File, keep: Int = 5) {
+        val logs = dir.listFiles { f -> f.name.startsWith("obd_debug_") }
+            ?.sortedByDescending { it.lastModified() } ?: return
+        val (tiny, real) = logs.partition { it.length() < TINY_LOG_BYTES }
+        (tiny.drop(keep) + real.drop(keep)).forEach { it.delete() }
     }
 }

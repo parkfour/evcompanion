@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
         }.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
+        if (savedInstanceState == null) (application as App).container.reconnectLastDeviceIfPermitted()
         if (needed.isNotEmpty()) requestPermissions.launch(needed.toTypedArray())
 
         setContent {

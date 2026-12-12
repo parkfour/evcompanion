@@ -72,8 +72,8 @@ Phone app:
 2. In the phone app's **Connect** tab, pick the adapter: classic Bluetooth adapters
    must be paired in Android's Bluetooth settings first; BLE adapters are found with
    **Scan for BLE devices**. The app reconnects to the last working adapter on launch, and
-   again when the car comes back on (Android Auto starts or the phone links to the car's
-   Bluetooth) if it had given up on the adapter at the end of the last drive.
+   by itself when Android Auto or the car's Bluetooth connects, without opening the app. While
+   Android Auto is connected it keeps trying; tap **Disconnect** to stop it until you connect again.
    Optionally, Bluetooth sensors found by the same scan can be picked under **Sensors**:
    BM6 / ANCEL BM200 and BM2 12V battery monitors, RuuviTags and BTHome devices (Shelly BLU,
    Xiaomi thermometers on custom firmware...). Their values are named `<label> <quantity>`

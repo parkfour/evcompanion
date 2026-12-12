@@ -75,6 +75,16 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Looks for the adapter when the car's Bluetooth connects, even if the app was closed.
+             Exported: sent by the Bluetooth process; it's a protected broadcast, so apps can't spoof it. -->
+        <receiver
+            android:name=".core.polling.CarBluetoothReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Must be exported (and unprotected by a permission) so the Android Auto/Automotive
              OS host can bind to it - access is controlled by createHostValidator() instead. -->
         <service
