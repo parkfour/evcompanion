@@ -31,8 +31,8 @@ android {
         applicationId = "com.parkfour.evcompanion"
         minSdk = 26
         targetSdk = 36
-        versionCode = 77
-        versionName = "0.99.2"
+        versionCode = 78
+        versionName = "0.99.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
