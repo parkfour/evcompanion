@@ -232,7 +232,13 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
 
     private val surfaceCallback = object : SurfaceCallback {
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
+            // Every delivery is a new Surface object, often onto the same buffer queue (the host
+            // delivers twice when onStart and onResume both register). A queue accepts one CPU
+            // producer, and the old object stays connected until released - left to the garbage
+            // collector, lockCanvas failed on the new one for minutes and the dashboard froze.
+            val previous = surface
             surface = surfaceContainer.surface
+            if (previous !== surface) previous?.release()
             surfaceWidth = surfaceContainer.width
             surfaceHeight = surfaceContainer.height
             surfaceDensity = surfaceContainer.dpi / 160f
@@ -426,6 +432,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
+                // Frees the buffer queue for the next session's screen - see onSurfaceAvailable.
+                surface?.release()
+                surface = null
                 container.pollingEngine.unsubscribeNames(subscribedNames)
                 container.pollingEngine.unsubscribeMediumNames(subscribedMediumNames)
                 container.pollingEngine.unsubscribeSlowNames(subscribedSlowNames)
@@ -930,10 +939,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         val canvas = try {
             s.lockCanvas(null).also { lockFailuresInARow = 0 }
         } catch (e: Exception) {
-            // Skip just this frame and keep the surface: the next redraw retries. The host can
-            // deliver the same surface twice in a row (MapWithContentTemplate does) and the first
-            // lock right after the second delivery can fail once; dropping the surface here used
-            // to freeze the dashboard on its first frame for good.
+            // Skip just this frame and keep the surface: the next redraw retries. Dropping the
+            // surface here used to freeze the dashboard on its first frame for good.
             // Logged at 1, 10, 100... so a surface that never recovers still shows up in the log.
             val n = ++lockFailuresInARow
             if (n.toString().trimEnd('0') == "1") DebugFileLogger.w(TAG, "lockCanvas failed x$n: $e")
