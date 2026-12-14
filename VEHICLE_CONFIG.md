@@ -11,7 +11,7 @@ EV Companion uses three configuration files, each with one job:
 A vehicle profile is what makes the app's own features (efficiency, trip distance, automatic switch to
 the Charging page, the diagnostics scan) work on a car other than the one a preset was written for.
 
-Import one from the phone app: **Preset tab → Vehicle profile → Import vehicle profile JSON**. It
+Import one from the phone app: **Settings tab → Vehicle profile → Import vehicle profile JSON**. It
 applies to the **currently selected preset**, and stays until you tap **Reset to default**.
 
 ---

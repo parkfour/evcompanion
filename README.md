@@ -37,8 +37,8 @@ Phone app:
 
 | | |
 |---|---|
-| <img src="docs/screenshots/phone-preset.png" alt="Preset tab: vehicle preset, PID import, Android Auto theme, dashboard layout" width="270"> | <img src="docs/screenshots/phone-live-data.png" alt="Live data tab listing decoded values" width="270"> |
-| Preset tab | Live data tab |
+| <img src="docs/screenshots/phone-preset.png" alt="Settings tab: vehicle preset, PID import, Android Auto theme, dashboard layout" width="270"> | <img src="docs/screenshots/phone-live-data.png" alt="Live data tab listing decoded values" width="270"> |
+| Settings tab (formerly Preset) | Live data tab |
 
 ## How it works
 
@@ -47,7 +47,7 @@ Phone app:
   layout JSON with your own tile configuration. Both stay in effect across restarts
   until you pick something else (or tap "Reset to default"), so a non-IONIQ 5 owner
   can tune the app for their car. OBD capture logging, log sharing, and drive replay
-  are behind the "Enable debugging features" switch on the Preset tab (off by default).
+  are behind the "Enable debugging features" switch on the Settings tab (off by default).
 - **Polling engine** (`core.polling`) - queries the adapter for whichever PIDs the
   active preset and dashboard currently need, at three priority tiers (fast/medium/
   slow) so the active screen stays responsive without flooding the vehicle's CAN
@@ -57,8 +57,10 @@ Phone app:
   `MapWithContentTemplate` (POI category). Android Auto shows its own card on the
   driver's side with the promoted tile's name, value and up to two buttons (Full
   screen, Scan/Clear codes, Nearest charger); the app draws the big "hero" tile under
-  that card and the rest of the page's tiles to its right. Tap any tile to promote it;
-  Full screen opens a detail graph view. The app switches to the Charging page by itself
+  that card and the rest of the page's tiles to its right. Tap any tile to promote it (the swap resets on a page change);
+  tap the page title, or the next-page button, to change pages; Full screen opens a detail graph view.
+  While the adapter is not connected the title row says so. Theme and driver side are in the
+  menu (Display Theme, Driver Side). The app switches to the Charging page by itself
   when the car starts charging.
 - **Nearby chargers** (`core.poi`) - fetched from NREL's Alternative Fuel Stations API
   (developer.nlr.gov) around the phone's location, falling back to Open Charge Map when NREL
@@ -69,16 +71,18 @@ Phone app:
 ## Using it
 
 1. Plug an ELM327-compatible Bluetooth adapter into the car's OBD-II port.
-2. In the phone app's **Connect** tab, pick the adapter: classic Bluetooth adapters
-   must be paired in Android's Bluetooth settings first; BLE adapters are found with
-   **Scan for BLE devices**. The app reconnects to the last working adapter on launch, and
+2. In the phone app's **Connect** tab, pick the adapter under **Your adapters**: classic
+   Bluetooth adapters must be paired in Android's Bluetooth settings first (likely OBD adapters and
+   the last one used are listed first; watches, audio and phones go under **Other paired devices**);
+   BLE adapters are found under **Find a new adapter**. If a connection fails, **Retry** tries
+   the same adapter again. The app reconnects to the last working adapter on launch, and
    by itself when Android Auto or the car's Bluetooth connects, without opening the app. While
    Android Auto is connected it keeps trying; tap **Disconnect** to stop it until you connect again.
    Optionally, Bluetooth sensors found by the same scan can be picked under **Sensors**:
    BM6 / ANCEL BM200 and BM2 12V battery monitors, RuuviTags and BTHome devices (Shelly BLU,
    Xiaomi thermometers on custom firmware...). Their values are named `<label> <quantity>`
    (e.g. `BM6 Voltage`, `Ruuvi Pressure`), usable in tiles and in calculated PIDs.
-3. In the **Preset** tab, choose the vehicle preset and Android Auto theme. The compatibility card
+3. In the **Settings** tab, choose the vehicle preset and Android Auto theme. The compatibility card
    under the picker lists dashboard tiles the preset can't fill and extra sensors it offers;
    **Use tailored vehicle layout** (when shown) swaps in that car's bundled dashboard.
 4. Open EV Companion from the Android Auto launcher in the car. Install it from the Play track
@@ -112,11 +116,11 @@ Both persist across restarts until you choose otherwise.
 
 ### Debugging features
 
-Turn on **Enable debugging features** (Preset tab) to:
+Turn on **Enable debugging features** (Settings tab) to:
 
 - write every adapter command/response to a capture log (`obd_debug_*.txt`, last 5 kept),
 - share the current log via the Android share sheet, and
-- replay a captured (or imported) log in place of a live adapter from the Connect tab,
+- replay a captured (or imported) log in place of a live adapter (Settings tab, under the debug switch),
   which runs the whole app, including Android Auto, without a car. With **Add GPS data** on
   (off by default) captures also record GPS fixes (`LOC:` lines, so a shared log contains your
   route); replay moves the app's own location (nearby chargers) along them. Logs without `LOC:` lines keep the phone's real location.
@@ -194,7 +198,7 @@ screen on your computer, using the phone's own Android Auto:
 2. `adb forward tcp:5277 tcp:5277`, then run `desktop-head-unit` from the SDK's
    `extras/google/auto` folder. `-c config/default_wide.ini` approximates a wide car screen.
 3. To see live values without a car, use a recorded drive: turn on debugging features and pick
-   **Replay a captured drive** on the Connect tab.
+   **Replay a captured drive** on the Settings tab.
 
 On Linux the DHU needs `libc++.so.1`; if it isn't installed, the Android NDK has one
 (`ndk/<version>/toolchains/llvm/prebuilt/linux-x86_64/lib`), passed via `LD_LIBRARY_PATH`.
