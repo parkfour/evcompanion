@@ -35,7 +35,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val activePresetId: StateFlow<String?> = container.presetRepository.activePresetId
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val connectionState: StateFlow<ObdConnectionState> = container.pollingEngine.connectionState
-    /** False until an adapter has connected once (fresh install) - the Connect tab then says "Unknown", not "Disconnected". */
+    val lastDeviceAddress: StateFlow<String?> = container.lastObdDeviceRepository.lastDeviceAddress
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val _targetAdapterAddress = MutableStateFlow<String?>(null)
+    val targetAdapterAddress: StateFlow<String?> = _targetAdapterAddress.asStateFlow()
+    /** False until an adapter has connected once (fresh install) - the Connect tab then says "Not set up", not "Disconnected". */
     val hasKnownAdapter: StateFlow<Boolean> = container.lastObdDeviceRepository.lastDeviceAddress
         .map { it != null }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -79,7 +83,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connect(address: String) {
+        _targetAdapterAddress.value = address
         ObdPollingService.start(getApplication(), address)
+    }
+
+    fun retryConnect() {
+        val addr = _targetAdapterAddress.value ?: lastDeviceAddress.value ?: return
+        connect(addr)
     }
 
     fun disconnect() {

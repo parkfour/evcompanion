@@ -142,7 +142,7 @@ class EvChargerRepositoryTest {
 
         assertEquals(listOf("3", "318791", "2"), parsed.map { it.id }) // nearest first, ID 4 skipped
         val cp = parsed.first { it.id == "318791" }
-        assertEquals("ChargePoint Network", cp.network)
+        assertEquals("ChargePoint", cp.network)
         assertEquals("8603 Whelch Drive, Panama City Beach", cp.address)
         assertEquals(7, cp.maxPowerKw)  // max over connectors, null power ignored
         assertEquals(2, cp.plugCount)
@@ -183,5 +183,18 @@ class EvChargerRepositoryTest {
         assertEquals("EV Charger", bare.name)
         assertEquals(0, bare.maxPowerKw) // unknown, not guessed
         assertTrue(EvChargerRepository.filterChargers(parsed, 10.0, 30, 100).chargers.map { it.id } == listOf("2"))
+    }
+
+    @Test
+    fun normalizeNetworkName_mapsCodesAndOmitsUnknowns() {
+        assertEquals("Stay-N-Charge", EvChargerRepository.normalizeNetworkName("STAY_N_CHARGE"))
+        assertEquals("FPL EVolution", EvChargerRepository.normalizeNetworkName("FPLEV"))
+        assertEquals("ChargePoint", EvChargerRepository.normalizeNetworkName("ChargePoint Network"))
+        assertEquals("Electrify America", EvChargerRepository.normalizeNetworkName("ELECTRIFY_AMERICA"))
+        assertEquals("Custom Fast Network", EvChargerRepository.normalizeNetworkName("CUSTOM_FAST_NETWORK"))
+        assertEquals(null, EvChargerRepository.normalizeNetworkName("(Unknown Operator)"))
+        assertEquals(null, EvChargerRepository.normalizeNetworkName("Non-Networked"))
+        assertEquals(null, EvChargerRepository.normalizeNetworkName("Unknown"))
+        assertEquals(null, EvChargerRepository.normalizeNetworkName("  "))
     }
 }

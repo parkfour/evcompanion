@@ -1,6 +1,9 @@
 package com.evcompanion.phone.ui
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -8,18 +11,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.evcompanion.R
 import com.evcompanion.phone.viewmodel.MainViewModel
 
-private enum class Tab(val route: String, val label: String) {
-    CONNECT("connect", "Connect"),
-    PRESET("preset", "Preset"),
-    LIVE("live", "Live data"),
+private enum class Tab(val route: String, val label: String, @DrawableRes val iconRes: Int) {
+    CONNECT("connect", "Connect", R.drawable.ic_tab_connect),
+    PRESET("preset", "Settings", R.drawable.ic_tab_preset),
+    LIVE("live", "Live data", R.drawable.ic_tab_live),
 }
 
 @Composable
@@ -41,7 +46,7 @@ fun AppNavGraph(viewModel: MainViewModel) {
                                 restoreState = true
                             }
                         },
-                        icon = {},
+                        icon = { Icon(painterResource(tab.iconRes), contentDescription = tab.label) },
                         label = { Text(tab.label) },
                     )
                 }
@@ -51,7 +56,7 @@ fun AppNavGraph(viewModel: MainViewModel) {
         NavHost(
             navController = navController,
             startDestination = Tab.CONNECT.route,
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
             composable(Tab.CONNECT.route) { BluetoothPickerScreen(viewModel) }
             composable(Tab.PRESET.route) { PresetPickerScreen(viewModel) }

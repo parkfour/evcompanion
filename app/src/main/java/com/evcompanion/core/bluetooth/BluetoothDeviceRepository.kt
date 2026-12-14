@@ -1,6 +1,7 @@
 package com.evcompanion.core.bluetooth
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
@@ -14,7 +15,13 @@ import com.evcompanion.core.sensors.toHex
 import kotlinx.coroutines.delay
 
 /** [advert] is set for BLE scan results - what sensor drivers recognise devices by. */
-data class BondedDevice(val name: String, val address: String, val advert: Advertisement? = null)
+data class BondedDevice(
+    val name: String,
+    val address: String,
+    val advert: Advertisement? = null,
+    val isLikelyObd: Boolean = false,
+    val isNonObdClass: Boolean = false,
+)
 
 /**
  * Lists already-paired Bluetooth Classic devices, and can also run a short BLE scan - many
@@ -33,7 +40,19 @@ class BluetoothDeviceRepository(private val context: Context) {
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
             ?: return emptyList()
         return try {
-            adapter.bondedDevices.orEmpty().map { BondedDevice(it.name ?: it.address, it.address) }
+            adapter.bondedDevices.orEmpty().map { device ->
+                val name = device.name ?: device.address
+                val major = device.bluetoothClass?.majorDeviceClass
+                // A name match wins: some ELM327 clones report a PERIPHERAL/COMPUTER class.
+                val obdName = OBD_NAME_HINTS.any { hint -> name.contains(hint, ignoreCase = true) }
+                val nonObd = !obdName && major in NON_OBD_MAJOR_CLASSES
+                val likelyObd = !nonObd && (
+                    obdName ||
+                        major == BluetoothClass.Device.Major.UNCATEGORIZED ||
+                        major == BluetoothClass.Device.Major.MISC
+                    )
+                BondedDevice(name, device.address, isLikelyObd = likelyObd, isNonObdClass = nonObd)
+            }
         } catch (e: SecurityException) {
             Log.w(TAG, "listBonded() called without BLUETOOTH_CONNECT granted yet", e)
             emptyList()
@@ -93,5 +112,22 @@ class BluetoothDeviceRepository(private val context: Context) {
 
     companion object {
         private const val TAG = "BluetoothDeviceRepository"
+
+        private val NON_OBD_MAJOR_CLASSES = setOf(
+            BluetoothClass.Device.Major.AUDIO_VIDEO,
+            BluetoothClass.Device.Major.WEARABLE,
+            BluetoothClass.Device.Major.PHONE,
+            BluetoothClass.Device.Major.COMPUTER,
+            BluetoothClass.Device.Major.IMAGING,
+            BluetoothClass.Device.Major.HEALTH,
+            BluetoothClass.Device.Major.TOY,
+            BluetoothClass.Device.Major.PERIPHERAL,
+        )
+
+        private val OBD_NAME_HINTS = listOf(
+            "OBD", "ELM", "VLINK", "V-LINK", "VEEPEAK", "SCANTOOL",
+            "KONNWEI", "CARISTA", "BAFX", "FIXD", "BLUEDRIVER", "ICAR",
+            "VGATE", "NEXAS", "TONWON",
+        )
     }
 }

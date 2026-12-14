@@ -174,6 +174,7 @@ object GaugeDrawing {
         // tile's front cell once the vehicle is found to be RWD-only) without changing layout.
         alpha: Float = 1f,
         valueColor: Int = theme.textPrimaryColor,
+        minLabelSize: Float = 0f,
     ) {
         fun withAlpha(color: Int): Int =
             Color.argb((255 * alpha.coerceIn(0f, 1f)).toInt(), Color.red(color), Color.green(color), Color.blue(color))
@@ -202,7 +203,7 @@ object GaugeDrawing {
         valuePaint.textAlign = Paint.Align.CENTER
 
         val labelPaint = Paint(valuePaint).apply {
-            this.textSize = textSize * 0.45f
+            this.textSize = maxOf(textSize * 0.45f, minLabelSize)
             color = withAlpha(theme.textSecondaryColor)
             typeface = theme.labelTypeface
         }

@@ -14,7 +14,7 @@
         android:usesPermissionFlags="neverForLocation"
         tools:ignore="UnusedAttribute" />
     <!-- Location: pre-31 BLE scanning, and the nearby-charger list on the SoC hero tile
-         (position is sent to the public OpenStreetMap Overpass API). -->
+         (position is sent to the Alternative Fuel Stations API and Open Charge Map). -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.INTERNET" />
