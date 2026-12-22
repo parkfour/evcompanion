@@ -262,9 +262,9 @@ so older Android Auto hosts can't run it). The trade-offs:
 
 ## Status
 
-Version 0.17.0. Actively developed for one vehicle and a small group of testers on Google Play
-closed (alpha) testing (`com.parkfour.evcompanion`). Also built as a sideload APK for the
-phone and the Desktop Head Unit. Not yet submitted to Google Play for public distribution.
+Version 1.0.0, distributed on Google Play (`com.parkfour.evcompanion`). Developed and tested in an
+IONIQ 5 AWD; presets for other cars may not have been tested in one yet. Also built as a sideload
+APK for the phone and the Desktop Head Unit (real cars only show the Play build).
 
 ## Privacy
 
@@ -275,8 +275,14 @@ No accounts, ads or analytics; vehicle data stays on the phone. See [PRIVACY.md]
 
 The Kona Electric 2nd gen, Mach-E, F-150 Lightning, Bolt, Equinox EV, Taycan, Polestar 2 and i4
 presets (`app/src/main/assets/presets/` and `vehicles/`) are built from [OBDb](https://github.com/OBDb)
-signal sets with `tools/build_obdb_presets.sh`. Those files are adapted from OBDb and are licensed
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The other Hyundai/Kia/VW presets
+signal sets with `tools/build_obdb_presets.sh`. Some rows in the
+IONIQ 5/6, EV6, EV9 and GV60 presets come from OBDb too (marked in the CSV files).
+
+Vehicle signal definitions adapted from the OBDb (https://github.com/OBDb), by OBDb contributors,
+licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). That data stays under
+CC BY-SA 4.0, not the license below; you may read, reuse and share it on those terms.
+
+The other Hyundai/Kia/VW presets
 draw on [OVMS3](https://github.com/openvehicles/Open-Vehicle-Monitoring-System-3) and
 [JejuSoul's HKMC PIDs](https://github.com/JejuSoul/OBD-PIDs-for-HKMC-EVs).
 

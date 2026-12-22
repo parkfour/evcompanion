@@ -884,6 +884,19 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                         .padding(vertical = 16.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
+                // Credit wording is the one OBDb asks for; the link lists which presets and has the files.
+                Text(
+                    "Vehicle signal definitions adapted from the OBDb (https://github.com/OBDb), by OBDb contributors, " +
+                        "licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                TextButton(
+                    onClick = { uriHandler.openUri("https://github.com/parkfour/evcompanion#vehicle-data-sources") },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Vehicle data sources") }
             }
         }
     }
