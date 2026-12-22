@@ -213,6 +213,41 @@ class PollingEngineTest {
         engine.disconnect()
     }
 
+    @Test
+    fun `a garbage odometer reading held between polls adds no trip distance`() = runTest {
+        // The odometer is polled slower than the rest, so its last value is seen by many cycles.
+        val preset = Preset(
+            "odo", "Odometer",
+            listOf(
+                PidRow("Battery Power", "Power", "0x220101", "7E4", Formula.parse("a"), -200.0, 200.0, "kW"),
+                PidRow("002_Odometer", "Odo", "0x22B002", "7C6", Formula.parse("a*65536+b*256+c"), 0.0, 16777215.0, "mi"),
+            ),
+        )
+        val transport = FakeObdTransport()
+        transport.respondTo("220101", "62 01 01 0A")
+        transport.respondTo("22B002", "62 B0 02 00 C0 DA") // 49370
+        val engine = PollingEngine(TestTransportFactory(transport), backgroundScope, timeProvider = { testScheduler.currentTime })
+        fun trip() = engine.values.value["Trip Distance"]!!.value
+        engine.setActivePreset(preset)
+        engine.subscribeNames(setOf("Battery Power"))
+        engine.subscribeSlowNames(setOf("002_Odometer"))
+        engine.connect("00:11:22:33:44:55")
+        advanceTimeBy(1_000)
+        assertEquals(0.0, trip(), 0.001)
+
+        transport.respondTo("22B002", "62 B0 02 0A 01 0F") // 655631, once
+        advanceTimeBy(8_000)
+        assertEquals(655631.0, engine.values.value["002_Odometer"]!!.value, 0.001)
+        assertEquals(0.0, trip(), 0.001)
+
+        transport.respondTo("22B002", "62 B0 02 00 C0 E4") // 49380: a real gap, repeated by the next poll
+        advanceTimeBy(8_000)
+        assertEquals(0.0, trip(), 0.001)
+        advanceTimeBy(8_000)
+        assertEquals(10.0, trip(), 0.001)
+        engine.disconnect()
+    }
+
     private class DeadTransport : ObdTransport by FakeObdTransport() {
         var attempts = 0
         override suspend fun connect(deviceAddress: String) {

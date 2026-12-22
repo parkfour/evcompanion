@@ -29,6 +29,7 @@ class TripEfficiencyTracker(
     private var sinceTickMiles = 0.0
     private var lastUpdateMs: Long? = null
     private var lastTripDistanceMiles = 0.0
+    private var pendingOdometerJump: Double? = null
 
     // reset() comes from the Route Planner binder thread, update() from the poll loop.
     @Synchronized
@@ -44,6 +45,7 @@ class TripEfficiencyTracker(
         sinceTickMiles = 0.0
         lastUpdateMs = null
         lastTripDistanceMiles = 0.0
+        pendingOdometerJump = null
     }
 
     /**
@@ -53,7 +55,7 @@ class TripEfficiencyTracker(
      * @param batteryPowerKw Net battery power in kW (positive = discharging, negative = regen).
      * @param cumDischargedKwh BMS Cumulative Energy Discharged in kWh.
      * @param cumChargedKwh BMS Cumulative Energy Charged in kWh.
-     * @param odometerMiles Current odometer in miles.
+     * @param odometerMiles Freshly polled odometer in miles, null when it wasn't polled this time.
      * @param nowMs Sample time; with it, speed fills in the distance between whole-unit odometer
      *   ticks. Without it the trip distance moves in odometer steps.
      */
@@ -155,6 +157,7 @@ class TripEfficiencyTracker(
         }
         val start = startOdometerMiles ?: return null
         val last = lastOdometerMiles ?: start
+        val odometerMiles = plausibleOdometer(odometerMiles, last)
         if (odometerMiles != null && odometerMiles > last) {
             val step = odometerMiles - last
             val integrated = nowMs != null && odometerTicks == 0 && sinceTickMiles > 0.0
@@ -171,7 +174,25 @@ class TripEfficiencyTracker(
         return lastTripDistanceMiles
     }
 
+    /**
+     * The cluster sometimes answers the odometer PID with another frame's bytes (2026-12-17 charge
+     * stop: 5513756, 90888, 655615 km), and since distance only ever grows, one such reading used
+     * to add thousands of miles to the trip for good. A jump of more than [MAX_ODOMETER_STEP] is
+     * only taken once the next reading repeats it - garbage doesn't repeat, a polling gap does.
+     */
+    private fun plausibleOdometer(odometerMiles: Double?, last: Double): Double? {
+        if (odometerMiles == null) return null // not polled: keep waiting for the next reading
+        if (odometerMiles - last <= MAX_ODOMETER_STEP) {
+            pendingOdometerJump = null
+            return odometerMiles
+        }
+        val pending = pendingOdometerJump
+        pendingOdometerJump = odometerMiles
+        return if (pending != null && kotlin.math.abs(odometerMiles - pending) <= MAX_ODOMETER_STEP) odometerMiles else null
+    }
+
     private companion object {
         const val MAX_INTEGRATION_GAP_MS = 10_000L
+        const val MAX_ODOMETER_STEP = 2.0
     }
 }

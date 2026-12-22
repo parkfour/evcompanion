@@ -551,6 +551,7 @@ class PollingEngine(
 
             val cycleStartMillis = timeProvider()
             var anySuccess = false
+            val polledNames = mutableSetOf<String>()
             for (group in sortedDueGroups) {
                 try {
                     // Same mutex as runDiagnosticRoutine: the isDiagnosticRunning check above is
@@ -568,6 +569,7 @@ class PollingEngine(
                     }
                     val interval = activeGroups[group] ?: FAST_POLL_INTERVAL_MILLIS
                     nextPollAt[group] = timeProvider() + interval
+                    polledNames += decoded.keys
                     anySuccess = true
                 } catch (e: CancellationException) {
                     throw e
@@ -610,7 +612,11 @@ class PollingEngine(
                     ?.let { if (profile.packCurrentPositiveIsDischarge) it else -it }
                 val cedKwh = findSnapshotValue(all, profile.roles.energyDischarged)
                 val cecKwh = findSnapshotValue(all, profile.roles.energyCharged)
-                val odoMiles = inMiles(findSnapshotEntry(all, profile.roles.odometer))
+                // Only a reading from this cycle: the tracker checks a jump against the next reading, and
+                // the held value seen again by a faster PID's cycle would confirm itself.
+                val odoMiles = inMiles(
+                    findSnapshotEntry(all, profile.roles.odometer)?.takeIf { it.key !in rawSnapshot || it.key in polledNames },
+                )
 
                 val eff = efficiencyTracker.update(speedMph, powerKw, cedKwh, cecKwh, odoMiles, updatedNow)
 

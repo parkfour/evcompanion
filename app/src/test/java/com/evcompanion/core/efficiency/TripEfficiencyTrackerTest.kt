@@ -30,7 +30,9 @@ class TripEfficiencyTrackerTest {
         // Baseline
         tracker.update(60.0, 15.0, 100.0, 10.0, 1000.0)
 
-        // Driven 10 miles, discharged 3.5 kWh, regen charged 0.5 kWh -> net 3.0 kWh
+        // Driven 10 miles (unpolled, so the jump needs a second matching reading), discharged
+        // 3.5 kWh, regen charged 0.5 kWh -> net 3.0 kWh
+        tracker.update(60.0, 15.0, 103.5, 10.5, 1010.0)
         val snap = tracker.update(
             speedMph = 60.0,
             batteryPowerKw = 15.0,
@@ -79,9 +81,12 @@ class TripEfficiencyTrackerTest {
         val tracker = TripEfficiencyTracker()
         tracker.update(60.0, 15.0, 100.0, 10.0, 1000.0)
         // Drive 10 mi using 3 kWh, then stop and DC fast charge 50 kWh, then drive 10 more mi using 3 kWh.
+        // (Each 10-mile jump is read twice - one unrepeated jump is treated as a garbage frame.)
+        tracker.update(60.0, 15.0, 103.0, 10.0, 1010.0)
         tracker.update(60.0, 15.0, 103.0, 10.0, 1010.0)
         tracker.update(0.0, -120.0, 103.0, 35.0, 1010.0)
         tracker.update(0.0, -120.0, 103.0, 60.0, 1010.0)
+        tracker.update(60.0, 15.0, 106.0, 60.0, 1020.0)
         val snap = tracker.update(60.0, 15.0, 106.0, 60.0, 1020.0)
 
         assertEquals(6.0, snap.tripNetKwh!!, 0.001)
@@ -129,8 +134,21 @@ class TripEfficiencyTrackerTest {
         tracker.update(60.0, 15.0, 100.0, 10.0, 1000.0, 1_000L)
         val afterStall = tracker.update(60.0, 15.0, 100.0, 10.0, 1000.0, 600_000L)
         assertEquals(1.0 / 60.0, afterStall.tripDistanceMiles!!, 0.001)
-        val caughtUp = tracker.update(60.0, 15.0, 100.0, 10.0, 1010.0, 601_000L)
+        tracker.update(60.0, 15.0, 100.0, 10.0, 1010.0, 601_000L) // a jump this big needs a second reading
+        val caughtUp = tracker.update(60.0, 15.0, 100.0, 10.0, 1010.0, 602_000L)
         // The start fraction is unknown here, so the first tick counts the 9 whole miles surely driven.
         assertEquals(9.0, caughtUp.tripDistanceMiles!!, 0.001)
+    }
+
+    @Test
+    fun `a one-off garbage odometer reading adds no distance`() {
+        val tracker = TripEfficiencyTracker()
+        tracker.update(0.0, 0.0, 100.0, 10.0, 49_370.0)
+        // 2026-12-17 charge stop: the cluster answered with another frame's bytes, once each.
+        tracker.update(0.0, 0.0, 100.0, 10.0, 56_476.0)
+        tracker.update(0.0, 0.0, 100.0, 10.0, 49_370.0)
+        tracker.update(0.0, 0.0, 100.0, 10.0, 407_385.0)
+        val snap = tracker.update(30.0, 10.0, 101.0, 10.0, 49_371.0)
+        assertEquals(1.0, snap.tripDistanceMiles!!, 0.001)
     }
 }

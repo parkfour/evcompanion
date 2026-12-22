@@ -272,14 +272,15 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             val area = currentArea() ?: return
             val cfg = config ?: return
 
-            val maxTitleH = titleRowHeight(area)
-            val isTitleVisible = titleVisibilityProgress > 0.2f
+            val titleH = currentTitleHeight(area)
+            val isTitleVisible = titleH > titleRowHeight(area) * 0.2f
 
             // Left cell is ~70% width of the top row (buttons occupy the right 30%). The title row
-            // stays fixed-height even as the text fades, so the tile grid never jumps.
+            // collapses as it fades so the grid gets the space back; the hit box tracks its drawn
+            // height so a tap on the grid mid-fade isn't caught here.
             val leftCellRight = area.left + area.width() * 0.70f
             val hitTop = area.top.toFloat()
-            val hitBottom = area.top + maxTitleH + 12f
+            val hitBottom = area.top + titleH + 12f
 
             if (isTitleVisible && x in area.left.toFloat()..leftCellRight && y in hitTop..hitBottom) {
                 DebugFileLogger.i(TAG, "onClick -> cyclePage (title hit zone)")
@@ -297,11 +298,11 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             val order = currentOrder(tiles)
             val secondaryCount = order.size - 1
 
-            val contentArea = Rect(area.left, area.top + maxTitleH.toInt(), area.right, area.bottom)
+            val contentArea = Rect(area.left, area.top + titleH.toInt(), area.right, area.bottom)
             val layout = pageLayout(contentArea, secondaryCount)
             DebugFileLogger.i(
                 TAG,
-                "onClick area=$area maxTitleH=${maxTitleH.toInt()} bigRect=${layout.bigRect} " +
+                "onClick area=$area titleH=${titleH.toInt()} bigRect=${layout.bigRect} " +
                     "gridLeft=${layout.gridLeft} gridTop=${layout.gridTop} cardW=${layout.cardW} cardH=${layout.cardH} cols=${layout.cols}",
             )
 
@@ -508,7 +509,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         lifecycleScope.launch {
             container.evChargerRepository.nearbyChargers.collect {
                 nearbyChargers = it
-                if (currentHeroTile()?.id == "nearby_chargers") invalidate()
                 redraw()
             }
         }
@@ -691,26 +691,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
         val subtext = when {
             detail != null -> formatGaugeValue(value, true, decimals(value))
-            tile.id == "nearby_chargers" -> {
-                val filtered = EvChargerRepository.filterChargers(
-                    chargers = chargersForThisCar(),
-                    currentSocPercent = value?.value,
-                    socThresholdPercent = socFastChargeThresholdPercent,
-                    minPowerKw = minFastChargePowerKw,
-                    limit = 3,
-                )
-                val nearest = filtered.chargers.firstOrNull()
-                if (nearest == null) {
-                    "Searching nearby\u2026"
-                } else {
-                    val distStr = nearest.distanceMiles?.let { mi ->
-                        val (d, u) = Units.convert(mi, "mi", unitPrefs)
-                        String.format(Locale.US, "%.1f %s", d, u)
-                    }
-                    val kwStr = if (nearest.maxPowerKw > 0) "${nearest.maxPowerKw} kW" else null
-                    listOfNotNull(nearest.name.takeIf { it.isNotBlank() }, kwStr, distStr).joinToString(" \u00B7 ")
-                }
-            }
             tile.id == "route_planner" -> {
                 val packet = routeTripPacket
                 if (packet?.hasActiveTrip == true) {
@@ -1000,22 +980,28 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private fun titleRowHeight(area: Rect): Float =
         (area.height() * 0.22f).coerceIn(90f, 140f).coerceAtMost(area.height() * 0.35f)
 
+    /** Drawn title height: collapses with the fade, but stays open while the adapter status needs showing. */
+    private fun currentTitleHeight(area: Rect): Float {
+        val progress = if (connectionState is ObdConnectionState.Connected) titleVisibilityProgress else 1f
+        return titleRowHeight(area) * progress
+    }
+
     // ---- Rendering: 1 big value on the driver's side + a static 2-row grid of secondary tiles ----
 
     private fun drawMasterDetail(canvas: Canvas, area: Rect, cfg: DashboardConfig) {
         val tiles = tilesForPage(cfg, page)
         if (tiles.isEmpty()) return
 
-        val maxTitleH = titleRowHeight(area)
-        val contentArea = Rect(area.left, area.top + maxTitleH.toInt(), area.right, area.bottom)
+        val titleH = currentTitleHeight(area)
+        val contentArea = Rect(area.left, area.top + titleH.toInt(), area.right, area.bottom)
 
         val order = currentOrder(tiles)
         val layout = pageLayout(contentArea, order.size - 1)
         if (!layout.bigRect.isEmpty) drawPrimary(canvas, layout, tiles[order[0]])
         drawSecondaryGrid(canvas, layout, order.drop(1).map { tiles[it] })
 
-        if (titleVisibilityProgress > 0f || connectionState !is ObdConnectionState.Connected) {
-            val titleRect = Rect(area.left, area.top, area.right, (area.top + maxTitleH).toInt())
+        if (titleH > 0f) {
+            val titleRect = Rect(area.left, area.top, area.right, (area.top + titleH).toInt())
             val pageDef = cfg.pages.getOrNull(page)
             val labelText = pageDef?.title?.takeIf { it.isNotBlank() } ?: pageDef?.label ?: ""
             drawDashboardTitle(canvas, titleRect, labelText, titleVisibilityProgress, cfg.pages.size)
