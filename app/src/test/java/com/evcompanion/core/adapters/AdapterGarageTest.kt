@@ -25,6 +25,8 @@ class AdapterGarageTest {
     private class FakeSwitch(var setup: CarSetup = CarSetup("ioniq5_awd_77kwh")) : CarSetupSwitch {
         val applied = mutableListOf<String>()
         override suspend fun current() = setup
+        val imported = mutableMapOf<String, String>()
+        override suspend fun forPreset(presetId: String) = if (presetId == setup.presetId) setup else CarSetup(presetId, imported[presetId])
         override suspend fun apply(setup: CarSetup) {
             applied += setup.presetId
             this.setup = setup
@@ -142,6 +144,15 @@ class AdapterGarageTest {
         assertTrue(garage.adapters.first().isEmpty())
         garage.connected(key)
         assertEquals("generic_obd2_gas", garage.adapters.first().single().setup.presetId)
+    }
+
+    @Test
+    fun `a new adapter keeps the profile already imported for its preset`() = runTest {
+        val garage = garage()
+        switch.imported["user_my_van"] = """{"powertrain":"ice"}"""
+        garage.prepareNew(NewAdapter(address(1), CLASSIC, null, null, "user_my_van"))
+        garage.connect(AdapterKey.of(address(1), CLASSIC))
+        assertEquals("""{"powertrain":"ice"}""", garage.adapters.first().single().setup.profileJson)
     }
 
     @Test

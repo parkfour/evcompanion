@@ -26,6 +26,9 @@ interface AdapterStore {
 interface CarSetupSwitch {
     suspend fun current(): CarSetup
 
+    /** What picking [presetId] in Settings would give, with any profile and dashboard imported for it. */
+    suspend fun forPreset(presetId: String): CarSetup
+
     /** Returns once polling actually uses [setup] - a data check against the previous car's PIDs would mislead. */
     suspend fun apply(setup: CarSetup)
 }
@@ -93,8 +96,7 @@ class AdapterGarage(
         migrateLocked()
         val setup = find(key)?.setup
             ?: pending?.takeIf { AdapterKey.of(it.address, it.transport) == key }?.let { new ->
-                val current = switch.current()
-                if (current.presetId == new.presetId) null else CarSetup(new.presetId)
+                switch.forPreset(new.presetId).takeIf { it != switch.current() }
             }
         setup?.let { switch.apply(it) }
         sessionKey = key

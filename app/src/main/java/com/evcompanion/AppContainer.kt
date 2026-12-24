@@ -94,11 +94,14 @@ class AppContainer(private val context: Context) {
 
     /** The active preset plus the imported files, read and replaced as one - see [AdapterGarage]. */
     private inner class SetupSwitch : CarSetupSwitch {
-        override suspend fun current(): CarSetup {
-            val id = presetRepository.activePresetId.first() ?: PresetRepository.DEFAULT_PRESET_ID
-            val profileJson = vehicleProfileRepository.importedText(id)
-            return CarSetup(id, profileJson, dashboardConfigRepository.overrideText(vehicleProfileRepository.load(id).isIce))
-        }
+        override suspend fun current(): CarSetup =
+            forPreset(presetRepository.activePresetId.first() ?: PresetRepository.DEFAULT_PRESET_ID)
+
+        override suspend fun forPreset(presetId: String): CarSetup = CarSetup(
+            presetId,
+            vehicleProfileRepository.importedText(presetId),
+            dashboardConfigRepository.overrideText(vehicleProfileRepository.load(presetId).isIce),
+        )
 
         override suspend fun apply(setup: CarSetup) {
             if (presetRepository.presets.value.isEmpty()) presetRepository.reload()
