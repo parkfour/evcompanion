@@ -80,14 +80,14 @@ android {
         debug {
             // Installs beside the Play build (different signing key) instead of replacing it.
             applicationIdSuffix = ".debug"
-            resValue("string", "app_name", "EV Companion (Debug)")
+            resValue("string", "app_name", "Car Companion (Debug)")
         }
         // A release build for direct download: its own application ID so it installs beside
         // the Play and debug builds (each is signed with a different key).
         create("sideload") {
             initWith(getByName("release"))
             applicationIdSuffix = ".sideload"
-            resValue("string", "app_name", "EV Companion (Sideload)")
+            resValue("string", "app_name", "Car Companion (Sideload)")
             signingConfig = signingConfigs.getByName(if (sideloadKeystoreFile != null) "sideload" else "debug")
             matchingFallbacks += "release"
         }

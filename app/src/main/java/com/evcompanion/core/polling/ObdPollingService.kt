@@ -126,7 +126,7 @@ class ObdPollingService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("EV Companion")
+            .setContentTitle("Car Companion")
             .setContentText(statusText(state))
             .setOnlyAlertOnce(true)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)

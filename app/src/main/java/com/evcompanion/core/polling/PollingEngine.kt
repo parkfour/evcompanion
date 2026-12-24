@@ -2,6 +2,7 @@ package com.evcompanion.core.polling
 
 import com.evcompanion.core.adapters.AdapterKey
 import com.evcompanion.core.debug.DebugFileLogger
+import com.evcompanion.core.efficiency.FuelEconomyTracker
 import com.evcompanion.core.efficiency.TripEfficiencyTracker
 import com.evcompanion.core.obd.Elm327Driver
 import com.evcompanion.core.obd.ObdConnectionState
@@ -170,6 +171,7 @@ class PollingEngine(
 
     val dtcScanner = DtcScanner { header -> _vehicleProfile.value.ecu(header)?.name }
     private val efficiencyTracker = TripEfficiencyTracker()
+    private val fuelEconomyTracker = FuelEconomyTracker()
 
     private val _dtcScanState = MutableStateFlow<DtcScanState>(DtcScanState.Idle)
     val dtcScanState: StateFlow<DtcScanState> = _dtcScanState.asStateFlow()
@@ -367,7 +369,7 @@ class PollingEngine(
         dtcScanJob?.cancel()
         dtcScanJob = null
         _dtcScanState.value = DtcScanState.Idle
-        efficiencyTracker.reset()
+        resetTripEfficiency()
     }
 
     private suspend fun releaseTransport(error: String) {
@@ -379,7 +381,10 @@ class PollingEngine(
     }
 
     /** Restarts TRIP / TRIP AVG from the next readings (a Route Planner trip just started). */
-    fun resetTripEfficiency() = efficiencyTracker.reset()
+    fun resetTripEfficiency() {
+        efficiencyTracker.reset()
+        fuelEconomyTracker.reset()
+    }
 
     suspend fun disconnect() {
         connectJob?.cancelAndJoin()
@@ -569,6 +574,23 @@ class PollingEngine(
         return (FAILURE_BACKOFF_MILLIS shl (failures - 1).coerceAtMost(10)).coerceAtMost(MAX_UNSUPPORTED_BACKOFF_MILLIS)
     }
 
+    /**
+     * What trip economy needs keeps being polled whatever page is showing, or the trip would only
+     * count the time spent looking at it. Air flow is only needed until the car's own fuel rate answers.
+     */
+    private fun fuelEconomyNames(preset: Preset, subscribed: Set<String>): Set<String> {
+        val profile = _vehicleProfile.value
+        if (!profile.isIce || (subscribed.isEmpty() && !carConnected)) return emptySet()
+        val rowNames = preset.rows.map { it.name }
+        fun row(role: List<String>) = EvTelemetryBroadcastService.resolveRow(rowNames, role)
+        val fuelRate = row(profile.roles.fuelRate)
+        val measured = answeredGroups.any { group -> group.rows.any { it.name == fuelRate } }
+        val estimate = if (measured) emptyList() else {
+            listOfNotNull(row(profile.roles.maf), row(profile.roles.lambda).takeIf { profile.fuelType == VehicleProfile.FuelType.DIESEL })
+        }
+        return (listOfNotNull(row(profile.roles.speed), fuelRate) + estimate).toSet()
+    }
+
     private suspend fun pollLoop() {
         var consecutiveFailedCycles = 0
         while (true) {
@@ -593,7 +615,7 @@ class PollingEngine(
                 continue
             }
 
-            val activeGroups = getActiveQueryGroups(preset, categories, names, mediumNames, slowNames)
+            val activeGroups = getActiveQueryGroups(preset, categories, names, mediumNames + fuelEconomyNames(preset, names + mediumNames + slowNames), slowNames)
                 .ifEmpty { keepAliveGroups(preset) }
             if (activeGroups.isEmpty()) {
                 delay(pollIntervalMillis)
@@ -681,41 +703,15 @@ class PollingEngine(
                     return entry?.value?.let { if (unit == "km" || unit == "kmh" || unit == "kph") it * 0.621371 else it }
                 }
                 val speedMph = inMiles(findSnapshotEntry(all, profile.roles.speed))
-                val powerKw = findSnapshotValue(all, profile.roles.packPower)
-                    ?.let { if (profile.packCurrentPositiveIsDischarge) it else -it }
-                val cedKwh = findSnapshotValue(all, profile.roles.energyDischarged)
-                val cecKwh = findSnapshotValue(all, profile.roles.energyCharged)
-                // Only a reading from this cycle: the tracker checks a jump against the next reading, and
-                // the held value seen again by a faster PID's cycle would confirm itself.
-                val odoMiles = inMiles(
-                    findSnapshotEntry(all, profile.roles.odometer)?.takeIf { it.key !in rawSnapshot || it.key in polledNames },
-                )
-
-                val eff = efficiencyTracker.update(speedMph, powerKw, cedKwh, cecKwh, odoMiles, updatedNow)
-
-                if (eff.tripAverageMiPerKwh != null) {
-                    val dv = DecodedValue("Trip Efficiency", "TRIP AVG", PidCategory.CALCULATED, eff.tripAverageMiPerKwh, "mi/kWh", updatedNow)
-                    merged["Trip Efficiency"] = dv
-                    merged["004_CALC Trip Efficiency"] = dv
-                }
-                if (eff.instantMiPerKwh != null) {
-                    val dv = DecodedValue("Instant Efficiency", "INSTANT", PidCategory.CALCULATED, eff.instantMiPerKwh, "mi/kWh", updatedNow)
-                    merged["Instant Efficiency"] = dv
-                    merged["004_CALC Instant Efficiency"] = dv
-                } else if (eff.isRegen) {
-                    val dv = DecodedValue("Instant Efficiency", "INSTANT", PidCategory.CALCULATED, -1.0, "REGEN", updatedNow)
-                    merged["Instant Efficiency"] = dv
-                    merged["004_CALC Instant Efficiency"] = dv
-                }
-                if (eff.tripDistanceMiles != null) {
-                    val dv = DecodedValue("Trip Distance", "TRIP", PidCategory.CALCULATED, eff.tripDistanceMiles, "mi", updatedNow)
-                    merged["Trip Distance"] = dv
-                    merged["004_CALC Trip Distance"] = dv
-                }
-                if (eff.tripNetKwh != null) {
-                    val dv = DecodedValue("Trip Energy", "NET kWh", PidCategory.CALCULATED, eff.tripNetKwh, "kWh", updatedNow)
-                    merged["Trip Energy"] = dv
-                    merged["004_CALC Trip Energy"] = dv
+                merged += if (profile.isIce) {
+                    fuelEconomyValues(profile, all, speedMph, updatedNow)
+                } else {
+                    // Only a reading from this cycle: the tracker checks a jump against the next reading, and
+                    // the held value seen again by a faster PID's cycle would confirm itself.
+                    val odoMiles = inMiles(
+                        findSnapshotEntry(all, profile.roles.odometer)?.takeIf { it.key !in rawSnapshot || it.key in polledNames },
+                    )
+                    tripEfficiencyValues(profile, all, speedMph, odoMiles, updatedNow)
                 }
 
                 // Synthesize DTC metrics
@@ -748,6 +744,57 @@ class PollingEngine(
             val sleepMs = (nextDueTime - nowAfter).coerceIn(10L, 100L)
             delay(sleepMs)
         }
+    }
+
+    /** App-computed values under their plain name and the "004_CALC" one Torque presets use. */
+    private fun calculatedValues(now: Long, vararg values: Triple<String, String, Pair<Double, String>?>): Map<String, DecodedValue> =
+        values.flatMap { (name, shortName, reading) ->
+            if (reading == null) return@flatMap emptyList()
+            val dv = DecodedValue(name, shortName, PidCategory.CALCULATED, reading.first, reading.second, now)
+            listOf(name to dv, "004_CALC $name" to dv)
+        }.toMap()
+
+    private fun tripEfficiencyValues(
+        profile: VehicleProfile,
+        all: Map<String, Double>,
+        speedMph: Double?,
+        odometerMiles: Double?,
+        now: Long,
+    ): Map<String, DecodedValue> {
+        val powerKw = findSnapshotValue(all, profile.roles.packPower)
+            ?.let { if (profile.packCurrentPositiveIsDischarge) it else -it }
+        val discharged = findSnapshotValue(all, profile.roles.energyDischarged)
+        val charged = findSnapshotValue(all, profile.roles.energyCharged)
+        val eff = efficiencyTracker.update(speedMph, powerKw, discharged, charged, odometerMiles, now)
+        return calculatedValues(
+            now,
+            Triple("Trip Efficiency", "TRIP AVG", eff.tripAverageMiPerKwh?.let { it to "mi/kWh" }),
+            Triple("Instant Efficiency", "INSTANT", eff.instantMiPerKwh?.let { it to "mi/kWh" } ?: (-1.0 to "REGEN").takeIf { eff.isRegen }),
+            Triple("Trip Distance", "TRIP", eff.tripDistanceMiles?.let { it to "mi" }),
+            Triple("Trip Energy", "NET kWh", eff.tripNetKwh?.let { it to "kWh" }),
+        )
+    }
+
+    private fun fuelEconomyValues(
+        profile: VehicleProfile,
+        all: Map<String, Double>,
+        speedMph: Double?,
+        now: Long,
+    ): Map<String, DecodedValue> {
+        val burn = FuelEconomyTracker.litersPerHour(
+            fuelRate = findSnapshotValue(all, profile.roles.fuelRate),
+            mafGramsPerSecond = findSnapshotValue(all, profile.roles.maf),
+            lambda = findSnapshotValue(all, profile.roles.lambda),
+            fuel = profile.fuelType,
+        )
+        val trip = fuelEconomyTracker.update(speedMph, burn, now)
+        return calculatedValues(
+            now,
+            Triple("Instant Fuel Economy", "INSTANT", trip.instantMpg?.let { it to "mpg" }),
+            Triple("Trip Fuel Economy", "TRIP AVG", trip.tripMpg?.let { it to "mpg" }),
+            Triple("Trip Distance", "TRIP", trip.tripMiles to "mi"),
+            Triple("Trip Fuel Used", "FUEL", trip.tripLiters?.let { it to "L" }),
+        )
     }
 
     private fun findSnapshotValue(snapshot: Map<String, Double>, candidates: List<String>): Double? =

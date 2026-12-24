@@ -32,6 +32,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -103,7 +105,7 @@ class EvTelemetryBroadcastService : Service() {
             Intent(Intent.ACTION_VIEW).setComponent(ComponentName(this, EvCompanionCarAppService::class.java)),
             PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val title = "Back to EV Companion"
+        val title = "Back to Car Companion"
         val text = "Tap for the dashboard."
         val car = CarAppExtender.Builder()
             .setContentTitle(title)
@@ -142,13 +144,20 @@ class EvTelemetryBroadcastService : Service() {
         }
     }
 
-    private suspend fun stream() = coroutineScope {
-        detectorProfile = null // fresh debounce per streaming session
-        launch { keepRolePidsPolled() }
-        while (isActive) {
-            updateChargingDetector()
+    private suspend fun stream() = engine.vehicleProfile.map { it.isIce }.distinctUntilChanged().collectLatest { isIce ->
+        if (isIce) {
+            // The planner plans charging: tell it once that its car is gone, then stay quiet.
             broadcast(snapshot())
-            delay(BROADCAST_INTERVAL_MS)
+            return@collectLatest
+        }
+        coroutineScope {
+            detectorProfile = null // fresh debounce per streaming session
+            launch { keepRolePidsPolled() }
+            while (isActive) {
+                updateChargingDetector()
+                broadcast(snapshot())
+                delay(BROADCAST_INTERVAL_MS)
+            }
         }
     }
 
@@ -187,7 +196,11 @@ class EvTelemetryBroadcastService : Service() {
     }
 
     private fun snapshot(): EvTelemetryPacket =
-        (application as App).container.chargeHoldStore.apply(livePacket(engine, chargingDetector.isCharging))
+        if (engine.vehicleProfile.value.isIce) {
+            notConnectedPacket(System.currentTimeMillis())
+        } else {
+            (application as App).container.chargeHoldStore.apply(livePacket(engine, chargingDetector.isCharging))
+        }
 
     private fun broadcast(packet: EvTelemetryPacket) {
         val count = callbacks.beginBroadcast()
@@ -232,6 +245,10 @@ class EvTelemetryBroadcastService : Service() {
         /** mi/kWh (what the engine computes) to Wh/km; 0 or negative (stopped / regen marker) is NaN. */
         private fun whPerKm(miPerKwh: Double?): Float =
             if (miPerKwh != null && miPerKwh > 0.0) (1000.0 / (miPerKwh * KM_PER_MILE)).toFloat() else Float.NaN
+
+        /** What the planner gets while a combustion car is selected: no car, and no gas-car readings. */
+        internal fun notConnectedPacket(nowMillis: Long): EvTelemetryPacket =
+            buildTelemetryPacket(emptyMap(), emptyList(), "", VehicleProfile(), adapterConnected = false, isCharging = false, nowMillis)
 
         /** The packet as the engine has it right now, before [ChargeHoldStore] fills in held values. */
         internal fun livePacket(engine: PollingEngine, isCharging: Boolean): EvTelemetryPacket {

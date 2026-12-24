@@ -2,6 +2,7 @@ package com.evcompanion.core.settings
 
 import com.evcompanion.core.units.DistanceUnit
 import com.evcompanion.core.units.EfficiencyUnit
+import com.evcompanion.core.units.FuelEconomyUnit
 import com.evcompanion.core.units.PressureUnit
 import com.evcompanion.core.units.TemperatureUnit
 import com.evcompanion.core.units.UnitPreferences
@@ -31,6 +32,7 @@ private val DISTANCE_UNIT_KEY = stringPreferencesKey("distance_unit")
 private val TEMPERATURE_UNIT_KEY = stringPreferencesKey("temperature_unit")
 private val PRESSURE_UNIT_KEY = stringPreferencesKey("pressure_unit")
 private val EFFICIENCY_UNIT_KEY = stringPreferencesKey("efficiency_unit")
+private val FUEL_ECONOMY_UNIT_KEY = stringPreferencesKey("fuel_economy_unit")
 
 /**
  * Persisted layout and theme preferences for [com.evcompanion.car.screens.DashboardScreen].
@@ -61,18 +63,20 @@ class DashboardLayoutConfig(private val context: Context) {
         return next
     }
 
-    /** Remembers whether this vehicle has been found to be AWD or RWD-only - see MotorDriveTypeTracker. */
-    val motorDriveType: Flow<MotorDriveType> = context.dashboardLayoutDataStore.data.map {
-        when (it[MOTOR_DRIVE_TYPE_KEY]) {
-            MotorDriveType.AWD.name -> MotorDriveType.AWD
-            MotorDriveType.RWD_ONLY.name -> MotorDriveType.RWD_ONLY
-            else -> MotorDriveType.UNKNOWN
-        }
+    /**
+     * Remembers whether the car using [presetId] has been found to be AWD or RWD-only - see
+     * MotorDriveTypeTracker. Older versions kept one value for the only car there was.
+     */
+    fun motorDriveType(presetId: String): Flow<MotorDriveType> = context.dashboardLayoutDataStore.data.map {
+        val name = it[motorDriveTypeKey(presetId)] ?: it[MOTOR_DRIVE_TYPE_KEY]
+        MotorDriveType.entries.firstOrNull { type -> type.name == name } ?: MotorDriveType.UNKNOWN
     }
 
-    suspend fun setMotorDriveType(type: MotorDriveType) {
-        context.dashboardLayoutDataStore.edit { it[MOTOR_DRIVE_TYPE_KEY] = type.name }
+    suspend fun setMotorDriveType(presetId: String, type: MotorDriveType) {
+        context.dashboardLayoutDataStore.edit { it[motorDriveTypeKey(presetId)] = type.name }
     }
+
+    private fun motorDriveTypeKey(presetId: String) = stringPreferencesKey("motor_drive_type_$presetId")
 
     /** Granular unit preferences for distance, temperature, pressure, and efficiency. */
     val unitPreferences: Flow<UnitPreferences> = context.dashboardLayoutDataStore.data.map { prefs ->
@@ -97,11 +101,16 @@ class DashboardLayoutConfig(private val context: Context) {
             runCatching { EfficiencyUnit.valueOf(name) }.getOrNull()
         } ?: defaults.efficiency
 
+        val fuel = prefs[FUEL_ECONOMY_UNIT_KEY]?.let { name ->
+            runCatching { FuelEconomyUnit.valueOf(name) }.getOrNull()
+        } ?: defaults.fuelEconomy
+
         UnitPreferences(
             distance = dist,
             temperature = temp,
             pressure = press,
             efficiency = eff,
+            fuelEconomy = fuel,
         )
     }
 
@@ -114,6 +123,7 @@ class DashboardLayoutConfig(private val context: Context) {
             it[TEMPERATURE_UNIT_KEY] = defaults.temperature.name
             it[PRESSURE_UNIT_KEY] = defaults.pressure.name
             it[EFFICIENCY_UNIT_KEY] = defaults.efficiency.name
+            it[FUEL_ECONOMY_UNIT_KEY] = defaults.fuelEconomy.name
         }
     }
 
@@ -131,6 +141,10 @@ class DashboardLayoutConfig(private val context: Context) {
 
     suspend fun setEfficiencyUnit(unit: EfficiencyUnit) {
         context.dashboardLayoutDataStore.edit { it[EFFICIENCY_UNIT_KEY] = unit.name }
+    }
+
+    suspend fun setFuelEconomyUnit(unit: FuelEconomyUnit) {
+        context.dashboardLayoutDataStore.edit { it[FUEL_ECONOMY_UNIT_KEY] = unit.name }
     }
 
     /** Whether to automatically initiate DTC scan when the Diagnostics tile is promoted to hero. */

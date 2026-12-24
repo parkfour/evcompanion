@@ -384,9 +384,14 @@ object GaugeDrawing {
         }
     }
 
+    /** Unit of a 0/1 value that reads as a word (e.g. the check-engine light). */
+    const val ON_OFF_UNIT = "on/off"
+
     fun formatValue(value: Double?, unit: String, decimals: Int = 1): String =
         if (unit.equals("REGEN", ignoreCase = true)) {
             "REGEN"
+        } else if (unit == ON_OFF_UNIT) {
+            value?.let { if (it > 0.5) "ON" else "OFF" } ?: "--"
         } else {
             value?.let { "%.${decimals}f %s".format(it, unit).trim() } ?: "-- $unit".trim()
         }

@@ -7,10 +7,12 @@ import com.evcompanion.core.location.VehicleLocationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -32,6 +34,8 @@ data class ChargerFilterResult(
 class EvChargerRepository(
     private val context: Context,
     private val locationProvider: VehicleLocationProvider,
+    /** False (a combustion car) or null (not known yet): no lookups, so no location is sent. */
+    private val isEv: Flow<Boolean?>,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 ) {
     private val tag = "EvChargerRepo"
@@ -44,7 +48,7 @@ class EvChargerRepository(
 
     init {
         scope.launch {
-            locationProvider.currentLocation.collectLatest { loc ->
+            combine(locationProvider.currentLocation, isEv) { loc, ev -> loc.takeIf { ev == true } }.collectLatest { loc ->
                 // No location yet -> empty list ("Searching..."); never show made-up stations.
                 if (loc != null) updateChargersForLocation(loc.latitude, loc.longitude)
             }
@@ -132,7 +136,7 @@ class EvChargerRepository(
             readTimeout = 15000
             requestMethod = "GET"
             setRequestProperty("X-Api-Key", apiKey)
-            setRequestProperty("User-Agent", "EVCompanion/${BuildConfig.VERSION_NAME} (Android Auto)")
+            setRequestProperty("User-Agent", "CarCompanion/${BuildConfig.VERSION_NAME} (Android Auto)")
         }
         try {
             if (conn.responseCode != 200) throw java.io.IOException("HTTP ${conn.responseCode}")

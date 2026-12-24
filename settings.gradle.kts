@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "EV Companion"
+rootProject.name = "Car Companion"
 include(":app")

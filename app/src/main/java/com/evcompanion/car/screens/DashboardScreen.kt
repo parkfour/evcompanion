@@ -53,6 +53,8 @@ import com.evcompanion.core.vehicle.VehicleProfile
 import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.obd.dtc.DtcScanState
 import com.evcompanion.core.poi.EvCharger
+import com.evcompanion.core.poi.GasStation
+import com.evcompanion.core.poi.NearbyStop
 import com.evcompanion.core.poi.EvChargerRepository
 import com.evcompanion.core.polling.DecodedValue
 import com.evcompanion.core.settings.MotorDriveType
@@ -63,7 +65,12 @@ import kotlin.math.roundToInt
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -133,7 +140,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private var page = 0
     private var driverOnRight = false
     private var motorDriveType: MotorDriveType = MotorDriveType.UNKNOWN
-    private val motorDriveTracker = MotorDriveTypeTracker()
+    private var motorDriveTracker = MotorDriveTypeTracker()
+    /** The car [motorDriveTracker] is about; null while switching cars. */
+    private var motorDrivePresetId: String? = null
     private var chargingDetector = ChargingDetector()
     private var chargingDetectorProfile: VehicleProfile? = null
     private var motorFrontFadeProgress = 1f
@@ -151,7 +160,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private var socFastChargeThresholdPercent = 30
     private var minFastChargePowerKw = 100
     private var nearbyChargers: List<EvCharger> = emptyList()
-    private val socChargerHitBoxes = mutableListOf<Pair<Rect, EvCharger>>()
+    private var gasStations: List<GasStation> = emptyList()
+    private var gasLookupFailed = false
+    private val stopHitBoxes = mutableListOf<Pair<Rect, NearbyStop>>()
     private var routeTripPacket: com.parkfour.evrouteplanner.ipc.RouteTripPacket? = null
 
     // Smallest number size each multi-value tile has needed, per slot size - see drawTileContent.
@@ -316,8 +327,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     openPlannerTrip()
                     return
                 }
-                if (isSocHeroTile(heroTile)) {
-                    if (handleSocHeroClick(x.toInt(), y.toInt())) {
+                if (isSocHeroTile(heroTile) || heroTile.id == GAS_STATIONS_TILE) {
+                    if (handleStopListClick(x.toInt(), y.toInt())) {
                         return
                     }
                 }
@@ -354,9 +365,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                 DebugFileLogger.i(TAG, "onClick -> no-op (slot=$slot >= secondaryCount=$secondaryCount)")
                 return
             }
-            val navHit = nearestChargerNavHit
-            if (tiles[order[slot + 1]].id == "nearby_chargers" && navHit != null && navHit.first.contains(x.toInt(), y.toInt())) {
-                navigateToCharger(navHit.second)
+            val navHit = nearestStopNavHit
+            if (tiles[order[slot + 1]].id in STOP_TILES && navHit != null && navHit.first.contains(x.toInt(), y.toInt())) {
+                navigateTo(navHit.second)
                 return
             }
             if (tiles[order[slot + 1]].id == "route_planner" && routeTripPacket?.hasActiveTrip != true) {
@@ -514,13 +525,26 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
 
         lifecycleScope.launch {
-            // Seeds the already-known AWD/RWD-only determination once, so a re-pushed screen
+            combine(container.gasStationRepository.nearby, container.gasStationRepository.lookupFailed, ::Pair).collect { (stations, failed) ->
+                gasStations = stations
+                gasLookupFailed = failed
+                redraw()
+            }
+        }
+
+        lifecycleScope.launch {
+            // Seeds the already-known AWD/RWD-only determination once per car, so a re-pushed screen
             // doesn't have to re-run the 30s detection from scratch - see MotorDriveTypeTracker.
-            val persisted = container.dashboardLayoutConfig.motorDriveType.first()
-            motorDriveType = persisted
-            motorDriveTracker.seed(persisted)
-            motorFrontFadeProgress = if (persisted == MotorDriveType.RWD_ONLY) 0f else 1f
-            redraw()
+            container.pollingEngine.activePresetState.map { it?.id }.distinctUntilChanged().filterNotNull().collectLatest { id ->
+                motorDrivePresetId = null
+                val persisted = container.dashboardLayoutConfig.motorDriveType(id).first()
+                motorDriveType = persisted
+                motorDriveTracker = MotorDriveTypeTracker(persisted)
+                motorDrivePresetId = id
+                motorFadeJob?.cancel()
+                motorFrontFadeProgress = if (persisted == MotorDriveType.RWD_ONLY) 0f else 1f
+                redraw()
+            }
         }
 
         lifecycleScope.launch {
@@ -569,6 +593,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     }
 
     private fun updateMotorDriveType(values: Map<String, DecodedValue>) {
+        val presetId = motorDrivePresetId ?: return
         val motorTile = config?.pages.orEmpty().flatMap { it.tiles }.firstOrNull { it.id == "motor_rpm" } ?: return
         val frontValue = motorTile.values.getOrNull(0)?.resolve(values)?.value
         val previous = motorDriveTracker.driveType
@@ -576,7 +601,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         if (updated == previous) return
 
         motorDriveType = updated
-        lifecycleScope.launch { container.dashboardLayoutConfig.setMotorDriveType(updated) }
+        lifecycleScope.launch { container.dashboardLayoutConfig.setMotorDriveType(presetId, updated) }
         animateMotorFrontFade(target = if (updated == MotorDriveType.RWD_ONLY) 0f else 1f)
     }
 
@@ -765,7 +790,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     chargersForThisCar(), findValue(latestValues, SOC_PID_NAMES)?.value,
                     socFastChargeThresholdPercent, minFastChargePowerKw, limit = 1,
                 ).chargers.firstOrNull()
-                if (nearest != null) actions += action("Nearest charger") { navigateToCharger(nearest) }
+                if (nearest != null) actions += action("Nearest charger") { navigateTo(nearest.toStop()) }
+            }
+            tile.id == GAS_STATIONS_TILE -> stationsForThisCar().firstOrNull()?.let { nearest ->
+                actions += action("Nearest gas station") { navigateTo(nearest) }
             }
         }
         val detail = tile.detail?.let { config?.detailViews?.get(it) }
@@ -798,6 +826,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private fun checkAutoSwitchToCharging(values: Map<String, DecodedValue>) {
         // PID roles, sign convention and thresholds all come from the vehicle profile.
         val profile = container.pollingEngine.vehicleProfile.value
+        if (profile.isIce) return
         if (profile !== chargingDetectorProfile) {
             chargingDetectorProfile = profile
             chargingDetector = ChargingDetector(
@@ -1265,6 +1294,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             tile.id == "diagnostics" -> drawDiagnosticsHero(canvas, inner, tile)
             tile.id == "route_planner" -> drawTileContent(canvas, inner, tile, big = true)
             isSocHeroTile(tile) -> drawSocChargersHero(canvas, inner, tile)
+            tile.id == GAS_STATIONS_TILE -> drawGasStationsHero(canvas, inner)
             tile.id == "motor_rpm" && tile.values.size > 2 -> drawMotorsPedalHero(canvas, inner, tile)
             tile.hero.type == HeroType.GRAPH -> drawGraphHero(canvas, inner, tile)
             tile.hero.type == HeroType.DIAL && tile.values.size > 1 -> {
@@ -1418,8 +1448,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                 return
             }
         }
-        if (tile.id == "nearby_chargers" && !big) {
-            drawNearestChargerTile(canvas, rect, tile)
+        if (tile.id in STOP_TILES && !big) {
+            drawNearestStopTile(canvas, rect, tile)
             return
         }
         if (tile.id == "motor_rpm" && motorDriveType == MotorDriveType.RWD_ONLY && tile.values.size > 2) {
@@ -1546,15 +1576,15 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         canvas.drawRoundRect(fill, barH / 2f, barH / 2f, paint)
     }
 
-    /** Where the small chargers tile drew its NAV button, so a tap there navigates instead of promoting. */
-    private var nearestChargerNavHit: Pair<Rect, EvCharger>? = null
+    /** Where the small stations tile drew its NAV button, so a tap there navigates instead of promoting. */
+    private var nearestStopNavHit: Pair<Rect, NearbyStop>? = null
 
     /**
-     * The chargers tile when it is NOT the hero: just the nearest charger (same filter as the
-     * hero's list) with its max rate and a NAV button - no second SoC dial beside the SoC tile.
+     * The chargers (or gas stations) tile when it is NOT the hero: just the nearest one (same filter
+     * as the hero's list) with its badge and a NAV button - no second SoC dial beside the SoC tile.
      */
-    private fun drawNearestChargerTile(canvas: Canvas, rect: Rect, tile: TileDef) {
-        nearestChargerNavHit = null
+    private fun drawNearestStopTile(canvas: Canvas, rect: Rect, tile: TileDef) {
+        nearestStopNavHit = null
         val w = rect.width().toFloat()
         val h = rect.height().toFloat()
         val pad = w * 0.07f
@@ -1567,23 +1597,22 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
         canvas.drawText(tile.label, rect.exactCenterX(), rect.top + headingSize * 1.4f, headingPaint)
 
-        val soc = tile.values.firstOrNull()?.resolve(latestValues)?.value
-        val charger = EvChargerRepository.filterChargers(
+        val stop = if (tile.id == GAS_STATIONS_TILE) stationsForThisCar().firstOrNull() else EvChargerRepository.filterChargers(
             chargers = chargersForThisCar(),
-            currentSocPercent = soc,
+            currentSocPercent = tile.values.firstOrNull()?.resolve(latestValues)?.value,
             socThresholdPercent = socFastChargeThresholdPercent,
             minPowerKw = minFastChargePowerKw,
             limit = 1,
-        ).chargers.firstOrNull()
+        ).chargers.firstOrNull()?.toStop()
         val textW = w - 2 * pad
-        if (charger == null) {
+        if (stop == null) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = activeTheme.textSecondaryColor
                 textAlign = Paint.Align.CENTER
                 textSize = (h * 0.08f).coerceIn(11f, 18f)
                 typeface = activeTheme.labelTypeface
             }
-            canvas.drawText(ellipsize(p, "Searching...", textW), rect.exactCenterX(), rect.exactCenterY(), p)
+            canvas.drawText(ellipsize(p, if (tile.id == GAS_STATIONS_TILE && gasLookupFailed) "Lookup failed" else "Searching...", textW), rect.exactCenterX(), rect.exactCenterY(), p)
             return
         }
 
@@ -1593,7 +1622,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             textSize = (h * 0.11f).coerceIn(13f, 26f)
             typeface = Typeface.DEFAULT_BOLD
         }
-        val words = charger.name.split(' ')
+        val words = stop.name.split(' ')
         var split = words.size
         while (split > 1 && namePaint.measureText(words.take(split).joinToString(" ")) > textW) split--
         val line1 = ellipsize(namePaint, words.take(split).joinToString(" "), textW)
@@ -1609,10 +1638,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             textSize = (h * 0.085f).coerceIn(11f, 20f)
             typeface = activeTheme.labelTypeface
         }
-        val dist = charger.distanceMiles?.let { val (d, u) = Units.convert(it, "mi", unitPrefs); String.format(Locale.US, "%.1f %s", d, u) }
+        val dist = stop.distanceMiles?.let { val (d, u) = Units.convert(it, "mi", unitPrefs); String.format(Locale.US, "%.1f %s", d, u) }
         if (dist != null) canvas.drawText(ellipsize(detailPaint, dist, textW), rect.left + pad, y + detailPaint.textSize * 1.4f, detailPaint)
 
-        // Bottom row: kW pill | NAV button.
+        // Bottom row: badge | NAV button.
         val btnH = (h * 0.22f).coerceIn(28f, 60f)
         val btnBottom = rect.bottom - h * 0.06f
         val btnTop = btnBottom - btnH
@@ -1623,21 +1652,20 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }
-        val kwRect = RectF(rect.left + pad, btnTop, rect.left + pad + half, btnBottom)
-        val navRect = RectF(kwRect.right + gap, btnTop, rect.right - pad, btnBottom)
+        val pillRect = RectF(rect.left + pad, btnTop, rect.left + pad + half, btnBottom)
+        val navRect = RectF(pillRect.right + gap, btnTop, rect.right - pad, btnBottom)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        val baseline = kwRect.centerY() - (btnText.descent() + btnText.ascent()) / 2f
-        fill.color = kwPillColor(charger.maxPowerKw)
-        canvas.drawRoundRect(kwRect, 8f, 8f, fill)
+        val baseline = pillRect.centerY() - (btnText.descent() + btnText.ascent()) / 2f
+        fill.color = stop.pillColor
+        canvas.drawRoundRect(pillRect, 8f, 8f, fill)
         btnText.color = Color.BLACK
-        val kwText = if (charger.maxPowerKw > 0) "${charger.maxPowerKw}kW" else "?kW"
-        btnText.textSize = minOf(btnText.textSize, btnText.textSize * kwRect.width() * 0.9f / btnText.measureText(kwText))
-        canvas.drawText(kwText, kwRect.centerX(), baseline, btnText)
+        btnText.textSize = minOf(btnText.textSize, btnText.textSize * pillRect.width() * 0.9f / btnText.measureText(stop.pill))
+        canvas.drawText(stop.pill, pillRect.centerX(), baseline, btnText)
         fill.color = activeTheme.textAccentColor
         canvas.drawRoundRect(navRect, 8f, 8f, fill)
         btnText.color = Color.WHITE
         canvas.drawText("NAV ➔", navRect.centerX(), baseline, btnText)
-        nearestChargerNavHit = Rect(navRect.left.toInt(), navRect.top.toInt(), navRect.right.toInt(), navRect.bottom.toInt()) to charger
+        nearestStopNavHit = Rect(navRect.left.toInt(), navRect.top.toInt(), navRect.right.toInt(), navRect.bottom.toInt()) to stop
     }
 
     private fun ellipsize(paint: Paint, text: String, maxW: Float): String {
@@ -2289,12 +2317,39 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         if (value?.value == null) return "--"
         if (value.unit.equals("REGEN", ignoreCase = true)) return "REGEN"
         val num = if (decimals == 0) "${value.value.toInt()}" else String.format(Locale.US, "%.${decimals}f", value.value)
+        if (value.unit == GaugeDrawing.ON_OFF_UNIT) return GaugeDrawing.formatValue(value.value, value.unit)
         return if (showUnits && value.unit.isNotBlank()) "$num ${value.unit}" else num
     }
 
     /** Nearby chargers as this car sees them: unusable sites hidden, power capped (vehicle profile). */
     private fun chargersForThisCar(): List<EvCharger> =
         container.pollingEngine.vehicleProfile.value.chargerLimits.applyTo(nearbyChargers)
+
+    private fun EvCharger.toStop() = NearbyStop(
+        name, address, latitude, longitude, distanceMiles,
+        details = listOfNotNull((network ?: address).ifBlank { null }, plugCount.takeIf { it > 0 }?.let { "$it stalls" }),
+        pill = if (maxPowerKw > 0) "${maxPowerKw}kW" else "?kW",
+        pillColor = kwPillColor(maxPowerKw),
+    )
+
+    /** Gas stations that (as far as OpenStreetMap knows) sell what this car burns, nearest first. */
+    private fun stationsForThisCar(): List<NearbyStop> {
+        val fuel = container.pollingEngine.vehicleProfile.value.fuelType
+        return gasStations.filter { it.mayServe(fuel) }.map { station ->
+            val sure = station.surelyServes(fuel)
+            val label = if (fuel == VehicleProfile.FuelType.DIESEL) "Diesel" else "Gas"
+            NearbyStop(
+                station.name, station.address, station.latitude, station.longitude, station.distanceMiles,
+                details = listOfNotNull(
+                    station.address.ifBlank { null },
+                    station.fuels.filter { it != GasStation.Fuel.OTHER }.joinToString("/") { it.label }.ifEmpty { null },
+                ),
+                // Diesel isn't sold everywhere, so say when the map doesn't confirm it.
+                pill = if (sure || fuel == VehicleProfile.FuelType.GASOLINE) label else "$label?",
+                pillColor = if (sure) Color.rgb(60, 200, 100) else Color.rgb(180, 185, 195),
+            )
+        }
+    }
 
     private fun isSocHeroTile(tile: TileDef): Boolean {
         if (tile.id == "state_of_charge" || tile.id == "soc") return true
@@ -2305,12 +2360,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
     }
 
-    private fun handleSocHeroClick(x: Int, y: Int): Boolean {
-        val hit = synchronized(socChargerHitBoxes) {
-            socChargerHitBoxes.firstOrNull { it.first.contains(x, y) }
-        } ?: return false
-
-        navigateToCharger(hit.second)
+    private fun handleStopListClick(x: Int, y: Int): Boolean {
+        val hit = synchronized(stopHitBoxes) { stopHitBoxes.firstOrNull { it.first.contains(x, y) } } ?: return false
+        navigateTo(hit.second)
         return true
     }
 
@@ -2324,21 +2376,20 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         DebugFileLogger.i(TAG, "openPlannerTrip -> requestOpenTrip sent=$sent")
     }
 
-    private fun navigateToCharger(charger: EvCharger) {
-        DebugFileLogger.i(TAG, "navigateToCharger -> ${charger.name} at (${charger.latitude}, ${charger.longitude})")
-        val geoUri = Uri.parse("geo:${charger.latitude},${charger.longitude}?q=${Uri.encode("${charger.name}, ${charger.address}")}")
+    private fun navigateTo(stop: NearbyStop) {
+        DebugFileLogger.i(TAG, "navigateTo -> ${stop.name} at (${stop.latitude}, ${stop.longitude})")
+        val label = listOf(stop.name, stop.address).filter { it.isNotBlank() }.joinToString(", ")
+        val geoUri = Uri.parse("geo:${stop.latitude},${stop.longitude}?q=${Uri.encode(label)}")
         val navIntent = Intent(CarContext.ACTION_NAVIGATE, geoUri)
         try {
             carContext.startCarApp(navIntent)
         } catch (e: Exception) {
-            DebugFileLogger.e(TAG, "navigateToCharger failed to start navigation: ${e.message}")
+            DebugFileLogger.e(TAG, "navigateTo failed to start navigation: ${e.message}")
         }
     }
 
     private fun drawSocChargersHero(canvas: Canvas, inner: Rect, tile: TileDef) {
-        synchronized(socChargerHitBoxes) {
-            socChargerHitBoxes.clear()
-        }
+        synchronized(stopHitBoxes) { stopHitBoxes.clear() }
 
         val totalH = inner.height().toFloat()
         val totalW = inner.width().toFloat()
@@ -2432,21 +2483,59 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         // Charger items
         val listTop = contentTop + headerH
         val availableListH = inner.bottom - listTop - 8f
-        val chargers = filterResult.chargers
+        val msg = if (filterResult.isSmartFilterActive) {
+            "No DC fast chargers (≥${minFastChargePowerKw} kW) nearby"
+        } else {
+            "Searching for nearby EV chargers..."
+        }
+        drawStopList(canvas, inner, listTop, availableListH, filterResult.chargers.map { it.toStop() }, msg)
+    }
 
-        if (chargers.isEmpty()) {
+    private fun drawGasStationsHero(canvas: Canvas, inner: Rect) {
+        synchronized(stopHitBoxes) { stopHitBoxes.clear() }
+        val profile = container.pollingEngine.vehicleProfile.value
+        val stops = stationsForThisCar()
+        val fuelPct = findValue(latestValues, profile.roles.fuelLevel)?.value
+        val isLow = fuelPct != null && fuelPct <= profile.lowFuelThresholdPct
+        val totalH = inner.height().toFloat()
+        val totalW = inner.width().toFloat()
+
+        val headerH = (totalH * 0.08f).coerceIn(28f, 40f)
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isLow) Color.rgb(255, 179, 0) else activeTheme.headingColor
+            textSize = (headerH * 0.62f).coerceIn(14f, 24f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val header = if (isLow) "LOW FUEL · GAS STATIONS" else "NEARBY GAS STATIONS"
+        canvas.drawText(ellipsize(headerPaint, header, totalW * 0.92f), inner.left + totalW * 0.04f, inner.top + 8f + headerH * 0.65f, headerPaint)
+
+        // OpenStreetMap's license asks for this credit wherever its data is shown.
+        val creditPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = activeTheme.textSecondaryColor
+            textSize = 12f * surfaceDensity
+            textAlign = Paint.Align.CENTER
+        }
+        val creditY = inner.bottom - 6f * surfaceDensity
+        canvas.drawText(ellipsize(creditPaint, OSM_CREDIT, totalW * 0.94f), inner.exactCenterX(), creditY, creditPaint)
+
+        val listTop = inner.top + 8f + headerH
+        val listH = creditY - creditPaint.textSize - 6f - listTop
+        val msg = if (gasLookupFailed) "Couldn't reach the gas station service - will retry" else "Searching for nearby gas stations..."
+        drawStopList(canvas, inner, listTop, listH, stops.take(3), msg)
+    }
+
+    /** Station rows with a badge and a NAV button; every row is a tap target (see [stopHitBoxes]). */
+    private fun drawStopList(canvas: Canvas, inner: Rect, listTop: Float, availableListH: Float, stops: List<NearbyStop>, emptyMessage: String) {
+        val totalH = inner.height().toFloat()
+        val totalW = inner.width().toFloat()
+        if (stops.isEmpty()) {
             val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = activeTheme.textSecondaryColor
                 textSize = (totalH * 0.038f).coerceIn(12f, 18f)
                 typeface = activeTheme.labelTypeface
                 textAlign = Paint.Align.CENTER
             }
-            val msg = if (filterResult.isSmartFilterActive) {
-                "No DC fast chargers (≥${minFastChargePowerKw} kW) nearby"
-            } else {
-                "Searching for nearby EV chargers..."
-            }
-            canvas.drawText(msg, inner.exactCenterX(), listTop + availableListH * 0.4f, emptyPaint)
+            canvas.drawText(ellipsize(emptyPaint, emptyMessage, totalW * 0.94f), inner.exactCenterX(), listTop + availableListH * 0.4f, emptyPaint)
             return
         }
 
@@ -2455,8 +2544,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         val rowGap = 6f
         val minRowH = 48f
         val rowsThatFit = ((availableListH + rowGap) / (minRowH + rowGap)).toInt().coerceAtLeast(1)
-        val shownChargers = chargers.take(rowsThatFit)
-        val rowCount = shownChargers.size
+        val shownStops = stops.take(rowsThatFit)
+        val rowCount = shownStops.size
         val rowH = ((availableListH - (rowCount - 1) * rowGap) / rowCount).coerceIn(minRowH, 90f)
 
         val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2480,10 +2569,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             typeface = activeTheme.labelTypeface
             textAlign = Paint.Align.LEFT
         }
-        val kwBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
         }
-        val kwTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             textSize = (rowH * 0.28f).coerceIn(12f, 22f)
             typeface = Typeface.DEFAULT_BOLD
@@ -2500,7 +2589,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             textAlign = Paint.Align.CENTER
         }
 
-        shownChargers.forEachIndexed { index, charger ->
+        shownStops.forEachIndexed { index, stop ->
             val rowTop = listTop + index * (rowH + rowGap)
             val rowRectF = RectF(
                 inner.left + totalW * 0.03f,
@@ -2510,14 +2599,12 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             )
             val rowRect = Rect(rowRectF.left.toInt(), rowRectF.top.toInt(), rowRectF.right.toInt(), rowRectF.bottom.toInt())
 
-            synchronized(socChargerHitBoxes) {
-                socChargerHitBoxes.add(rowRect to charger)
-            }
+            synchronized(stopHitBoxes) { stopHitBoxes.add(rowRect to stop) }
 
             canvas.drawRoundRect(rowRectF, 10f, 10f, cardBgPaint)
             canvas.drawRoundRect(rowRectF, 10f, 10f, cardBorderPaint)
 
-            // Right side buttons: NAV button and kW pill
+            // Right side: NAV button and badge
             val btnH = rowH * 0.65f
             val btnTop = rowRectF.centerY() - btnH / 2f
 
@@ -2530,43 +2617,29 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             val navBaseline = navRectF.centerY() - (navTextPaint.descent() + navTextPaint.ascent()) / 2f
             canvas.drawText("NAV ➔", navRectF.centerX(), navBaseline, navTextPaint)
 
-            // kW Badge pill
-            val kwBtnW = kwTextPaint.measureText("350kW") + btnH * 0.4f
-            val kwBtnRight = navBtnLeft - 6f
-            val kwBtnLeft = kwBtnRight - kwBtnW
-            val kwRectF = RectF(kwBtnLeft, btnTop, kwBtnRight, btnTop + btnH)
+            // Badge: charging power or fuel
+            val pillW = maxOf(pillTextPaint.measureText("350kW"), pillTextPaint.measureText(stop.pill)) + btnH * 0.4f
+            val pillRight = navBtnLeft - 6f
+            val pillLeft = pillRight - pillW
+            val pillRectF = RectF(pillLeft, btnTop, pillRight, btnTop + btnH)
 
-            kwBgPaint.color = kwPillColor(charger.maxPowerKw)
-            canvas.drawRoundRect(kwRectF, 8f, 8f, kwBgPaint)
-            val kwBaseline = kwRectF.centerY() - (kwTextPaint.descent() + kwTextPaint.ascent()) / 2f
-            canvas.drawText(if (charger.maxPowerKw > 0) "${charger.maxPowerKw}kW" else "?kW", kwRectF.centerX(), kwBaseline, kwTextPaint)
+            pillBgPaint.color = stop.pillColor
+            canvas.drawRoundRect(pillRectF, 8f, 8f, pillBgPaint)
+            val pillBaseline = pillRectF.centerY() - (pillTextPaint.descent() + pillTextPaint.ascent()) / 2f
+            canvas.drawText(stop.pill, pillRectF.centerX(), pillBaseline, pillTextPaint)
 
             // Left side texts
             val textLeft = rowRectF.left + 10f
-            val maxTextW = kwBtnLeft - textLeft - 6f
+            val maxTextW = pillLeft - textLeft - 6f
 
             // Station Name
-            val nameText = ellipsize(namePaint, charger.name, maxTextW)
+            val nameText = ellipsize(namePaint, stop.name, maxTextW)
             val nameY = rowRectF.top + rowH * 0.42f
             canvas.drawText(nameText, textLeft, nameY, namePaint)
 
-            // Details: distance • address/network • stalls
-            val distText = charger.distanceMiles?.let { val (d, u) = Units.convert(it, "mi", unitPrefs); String.format(Locale.US, "%.1f %s", d, u) } ?: ""
-            val rawDetail = listOfNotNull(
-                distText.ifBlank { null },
-                (charger.network ?: charger.address).ifBlank { null },
-                charger.plugCount.takeIf { it > 0 }?.let { "$it stalls" }
-            ).joinToString(" • ")
-
-            val detailText = if (detailPaint.measureText(rawDetail) > maxTextW) {
-                var truncated = rawDetail
-                while (truncated.isNotEmpty() && detailPaint.measureText("$truncated…") > maxTextW) {
-                    truncated = truncated.dropLast(1)
-                }
-                "$truncated…"
-            } else {
-                rawDetail
-            }
+            // Details: distance, then operator/address and stalls or fuels
+            val distText = stop.distanceMiles?.let { val (d, u) = Units.convert(it, "mi", unitPrefs); String.format(Locale.US, "%.1f %s", d, u) } ?: ""
+            val detailText = ellipsize(detailPaint, (listOf(distText).filter { it.isNotBlank() } + stop.details).joinToString(" • "), maxTextW)
             val detailY = rowRectF.top + rowH * 0.82f
             canvas.drawText(detailText, textLeft, detailY, detailPaint)
         }
@@ -2923,7 +2996,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
 
     /** Efficiency units (mi/kWh, Wh/km, ...) drop the decimal from 10 up so narrow cells can use a bigger size. */
     private fun decimals(value: Double?, unit: String?): Int = when {
-        unit.isNullOrBlank() || unit == "%" -> 0
+        unit.isNullOrBlank() || unit == "%" || unit == "rpm" || unit == "min" -> 0
+        unit == "L/100km" -> 1
         unit.contains('/') && value != null && kotlin.math.abs(value) >= 10 -> 0
         else -> 1
     }
@@ -2939,6 +3013,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         private const val HERO_PANEL_REFRESH_MS = 1_000L
         private const val HERO_CARD_ROW_ONLY_DP = 115
         private const val HERO_CARD_WITH_ACTIONS_DP = 212
+        private const val GAS_STATIONS_TILE = "nearby_gas_stations"
+        private val STOP_TILES = setOf("nearby_chargers", GAS_STATIONS_TILE)
+        private const val OSM_CREDIT = "© OpenStreetMap contributors"
         private val SOC_PID_NAMES = listOf("State of Charge Display", "State of Charge")
         private val SPEED_PID_NAMES = listOf("Real Vehicle Speed", "001_Real Vehicle Speed", "Vehicle Speed", "000_Vehicle Speed")
         private val GEAR_P_PID_NAMES = listOf("001_Gear Position P", "Gear Position P", "GearP")

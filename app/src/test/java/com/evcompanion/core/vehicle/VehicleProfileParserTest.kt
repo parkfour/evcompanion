@@ -12,7 +12,7 @@ class VehicleProfileParserTest {
     private fun asset(name: String) = File("src/main/assets/vehicles/$name").readText()
 
     @Test
-    fun `every bundled profile parses and its preset supplies SoC, current, voltage and speed`() {
+    fun `every bundled profile parses and its preset supplies the PIDs its powertrain needs`() {
         val profiles = File("src/main/assets/vehicles").listFiles { f -> f.extension == "json" }.orEmpty()
             .filter { File("src/main/assets/presets/${it.nameWithoutExtension}.csv").exists() }
         assertTrue(profiles.size >= 18)
@@ -23,7 +23,15 @@ class VehicleProfileParserTest {
             val preset = TorquePresetParser.parse(File("src/main/assets/presets/$id.csv").readText())
             val names = preset.rows.map { it.name.lowercase() }
             val roles = parsed.profile!!.roles
-            listOf("soc" to roles.soc, "packCurrent" to roles.packCurrent, "packVoltage" to roles.packVoltage, "speed" to roles.speed)
+            val needed = if (parsed.profile!!.isIce) {
+                listOf(
+                    "rpm" to roles.rpm, "fuelLevel" to roles.fuelLevel, "maf" to roles.maf, "fuelRate" to roles.fuelRate,
+                    "lambda" to roles.lambda, "coolant" to roles.coolantTemp, "boost" to roles.boostOrMap, "speed" to roles.speed,
+                )
+            } else {
+                listOf("soc" to roles.soc, "packCurrent" to roles.packCurrent, "packVoltage" to roles.packVoltage, "speed" to roles.speed)
+            }
+            needed
                 .forEach { (role, candidates) ->
                     assertTrue(
                         "$id: no preset row for $role $candidates",

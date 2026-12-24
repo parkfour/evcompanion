@@ -15,6 +15,7 @@ import com.evcompanion.core.location.VehicleLocationProvider
 import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.obd.ObdTransportFactory
 import com.evcompanion.core.poi.EvChargerRepository
+import com.evcompanion.core.poi.GasStationRepository
 import com.evcompanion.core.polling.ObdPollingService
 import com.evcompanion.core.polling.PollingEngine
 import com.evcompanion.core.preset.Preset
@@ -32,12 +33,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 
 /** Small hand-rolled DI container - no framework needed for a project this size. */
 class AppContainer(private val context: Context) {
@@ -50,7 +58,25 @@ class AppContainer(private val context: Context) {
     val dashboardConfigRepository = DashboardConfigRepository(context)
     val vehicleProfileRepository = VehicleProfileRepository(context)
     val vehicleLocationProvider = VehicleLocationProvider(context)
-    val evChargerRepository = EvChargerRepository(context, vehicleLocationProvider, appScope)
+
+    /** Bumped when a profile or dashboard file changed underneath an unchanged preset id. */
+    private val setupVersion = MutableStateFlow(0)
+    /** (preset id, [setupVersion]) the polling engine is working from. */
+    private val setupInUse = MutableStateFlow<Pair<String, Int>?>(null)
+
+    /** Whether the selected car burns fuel; null until known. Doesn't wait for the presets to load. */
+    val isIce: StateFlow<Boolean?> = combine(presetRepository.activePresetId, setupVersion) { id, _ ->
+        vehicleProfileRepository.load(id).isIce
+    }.flowOn(Dispatchers.IO).stateIn(appScope, SharingStarted.Eagerly, null)
+
+    val evChargerRepository = EvChargerRepository(context, vehicleLocationProvider, isIce.map { it == false }, appScope)
+    internal val gasStationRepository = GasStationRepository(
+        locations = combine(vehicleLocationProvider.currentLocation, isIce) { loc, ice ->
+            loc?.takeIf { ice == true }?.let { it.latitude to it.longitude }
+        },
+        cacheFile = File(context.cacheDir, "gas_stations.json"),
+        scope = appScope,
+    )
     // The lambda defers the sensorHub lookup to replay time - it's declared after the engine.
     private val transportFactory = ObdTransportFactory(context, vehicleLocationProvider, replaySensorSink = { sensorHub })
     val adapterGarage = AdapterGarage(AdapterDataStore(context), SetupSwitch(), transportFactory::transportOf)
@@ -63,13 +89,8 @@ class AppContainer(private val context: Context) {
     val sensorRepository = SensorRepository(context)
     val sensorHub: SensorHub = SensorHub(context, sensorRepository, pollingEngine::setExternalValues, appScope)
     val routePlannerRepository: com.evcompanion.core.route.RoutePlannerRepository =
-        com.evcompanion.core.route.RoutePlannerRepository(context, pollingEngine, appScope)
+        com.evcompanion.core.route.RoutePlannerRepository(context, pollingEngine, appScope, autoStart = false)
     internal val chargeHoldStore = ChargeHoldStore(context)
-
-    /** Bumped when a profile or dashboard file changed underneath an unchanged preset id. */
-    private val setupVersion = MutableStateFlow(0)
-    /** (preset id, [setupVersion]) the polling engine is working from. */
-    private val setupInUse = MutableStateFlow<Pair<String, Int>?>(null)
 
     /** The active preset plus the imported files, read and replaced as one - see [AdapterGarage]. */
     private inner class SetupSwitch : CarSetupSwitch {
@@ -148,6 +169,11 @@ class AppContainer(private val context: Context) {
             }
         }
 
+        // The planner plans charging stops, so it has no part in a combustion car.
+        appScope.launch {
+            isIce.filterNotNull().collect { ice -> if (ice) routePlannerRepository.disconnect() else routePlannerRepository.connect() }
+        }
+
         // Android Auto connecting = we're in the car, whether or not our app gets opened there.
         // (Not simply on process start: Bluetooth wake-ups start the process too - see
         // CarBluetoothReceiver.) Runs on the main thread, as observeForever needs.
@@ -162,7 +188,7 @@ class AppContainer(private val context: Context) {
         // planner closed must not leave it the last SoC from whenever the planner was last open.
         appScope.launch {
             while (true) {
-                chargeHoldStore.apply(EvTelemetryBroadcastService.livePacket(pollingEngine, isCharging = false))
+                if (!pollingEngine.vehicleProfile.value.isIce) chargeHoldStore.apply(EvTelemetryBroadcastService.livePacket(pollingEngine, isCharging = false))
                 delay(EvTelemetryBroadcastService.BROADCAST_INTERVAL_MS)
             }
         }

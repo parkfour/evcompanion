@@ -84,7 +84,7 @@ object FeedbackBundleBuilder {
         val obdState = container.pollingEngine.connectionState.value
 
         val metadata = buildString {
-            appendLine("=== EV Companion Diagnostics & Feedback ===")
+            appendLine("=== Car Companion Diagnostics & Feedback ===")
             appendLine("Timestamp: ${SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())}")
             appendLine("App Version: $appVersion")
             appendLine("Android OS: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
@@ -205,7 +205,7 @@ object FeedbackBundleBuilder {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "application/zip"
             putExtra(Intent.EXTRA_EMAIL, arrayOf(recipient))
-            putExtra(Intent.EXTRA_SUBJECT, "[EV Companion Feedback] v${appVersion(context).substringBefore(' ')} - ${Build.MODEL}")
+            putExtra(Intent.EXTRA_SUBJECT, "[Car Companion Feedback] v${appVersion(context).substringBefore(' ')} - ${Build.MODEL}")
             putExtra(Intent.EXTRA_TEXT, bundle.summaryText)
             putExtra(Intent.EXTRA_STREAM, uri)
             clipData = android.content.ClipData.newRawUri(null, uri) // carries the read grant through the chooser

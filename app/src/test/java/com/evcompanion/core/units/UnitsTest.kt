@@ -130,4 +130,29 @@ class UnitsTest {
         assertFalse(custom.isImperial)
         assertEquals(UnitSystem.IMPERIAL, custom.unitSystem)
     }
+
+    @Test
+    fun `fuel economy converts from US mpg and is capped when coasting or standing`() {
+        fun conv(v: Double, u: FuelEconomyUnit) = Units.convert(v, "mpg", UnitPreferences(fuelEconomy = u))
+        assertConv(30.0 to "mpg", conv(30.0, FuelEconomyUnit.MPG_US))
+        assertConv(36.03 to "mpg UK", conv(30.0, FuelEconomyUnit.MPG_UK))
+        assertConv(7.84 to "L/100km", conv(30.0, FuelEconomyUnit.L_PER_100KM))
+        assertConv(12.75 to "km/L", conv(30.0, FuelEconomyUnit.KM_PER_L))
+        assertConv(99.9 to "mpg", conv(999.0, FuelEconomyUnit.MPG_US))
+        assertConv(99.9 to "L/100km", conv(0.0, FuelEconomyUnit.L_PER_100KM))
+        assertConv(2.0 to "gal", Units.convert(7.571, "L", UnitPreferences()))
+    }
+
+    @Test
+    fun `pressure converts to and from inHg`() {
+        val inHg = UnitPreferences(pressure = PressureUnit.INHG)
+        assertConv(29.92 to "inHg", Units.convert(101.325, "kPa", inHg))
+        assertConv(101.32 to "kPa", met(29.92, "inHg"))
+    }
+
+    @Test
+    fun `the fuel unit doesn't make a metric or imperial set custom`() {
+        assertTrue(UnitPreferences.IMPERIAL.copy(fuelEconomy = FuelEconomyUnit.KM_PER_L).isImperial)
+        assertTrue(UnitPreferences.METRIC.copy(fuelEconomy = FuelEconomyUnit.MPG_UK).isMetric)
+    }
 }

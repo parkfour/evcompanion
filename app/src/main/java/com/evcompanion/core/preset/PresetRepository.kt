@@ -53,6 +53,8 @@ private val BUNDLED_PRESET_NAMES = mapOf(
     "polestar_2_78kwh" to "Polestar 2 (needs 29-bit CAN adapter)",
     "bmw_i4_84kwh" to "BMW i4 (needs ATCEA-capable adapter)",
     "generic_ev" to "Generic EV (standard SAE PIDs)",
+    "generic_obd2_gas" to "Gas car (standard OBD-II)",
+    "generic_obd2_diesel" to "Diesel car (standard OBD-II)",
 )
 
 /**
@@ -125,7 +127,7 @@ class PresetRepository(private val context: Context) {
                 readTimeout = 15_000
                 requestMethod = "GET"
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "EVCompanion-Android")
+                setRequestProperty("User-Agent", "CarCompanion-Android")
             }
             val responseCode = connection.responseCode
             if (responseCode !in 200..299) {

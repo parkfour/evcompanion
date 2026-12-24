@@ -443,4 +443,47 @@ class PollingEngineTest {
         assertEquals(List(5) { "EV|BLE" } + "VAN|CLASSIC", factory.tried.take(6))
         engine.disconnect()
     }
+
+    private suspend fun kotlinx.coroutines.test.TestScope.driveGasCar(vararg replies: Pair<String, String>): Pair<PollingEngine, FakeObdTransport> {
+        val rows = com.evcompanion.core.preset.TorquePresetParser
+            .parse(java.io.File("src/main/assets/presets/generic_obd2_gas.csv").readText()).rows
+        val transport = FakeObdTransport().apply { replies.forEach { (pid, reply) -> respondTo(pid, reply) } }
+        val engine = PollingEngine(TestTransportFactory(transport), backgroundScope, timeProvider = { testScheduler.currentTime })
+        engine.setVehicleProfile(VehicleProfile(powertrain = VehicleProfile.Powertrain.ICE))
+        engine.setActivePreset(Preset("gas", "Gas", rows))
+        engine.subscribeSlowNames(setOf("000_Fuel Level")) // nothing about economy is on screen
+        engine.connect("00:11:22:33:44:55")
+        advanceTimeBy(120_000)
+        return engine to transport
+    }
+
+    @Test
+    fun `gas car - trip economy keeps counting off screen, from air flow without a fuel rate`() = runTest {
+        // 96 km/h, 20 g/s of air = 6.57 L/h
+        val (engine, _) = driveGasCar("010D" to "41 0D 60", "0110" to "41 10 07 D0", "012F" to "41 2F 80")
+        val values = engine.values.value
+        assertEquals(34.35, values["Instant Fuel Economy"]!!.value, 0.1)
+        assertEquals(34.35, values["Trip Fuel Economy"]!!.value, 0.1)
+        assertTrue(values["Trip Distance"]!!.value > 1.8)
+        assertTrue("Instant Efficiency" !in values)
+        engine.disconnect()
+    }
+
+    @Test
+    fun `gas car - a measured fuel rate is preferred and stops the air flow polling`() = runTest {
+        val (engine, transport) = driveGasCar(
+            "010D" to "41 0D 60", "0110" to "41 10 07 D0", "015E" to "41 5E 00 C8", "012F" to "41 2F 80", // 10 L/h
+        )
+        assertEquals(22.58, engine.values.value["Instant Fuel Economy"]!!.value, 0.1)
+        assertTrue(transport.sentCommands.count { it == "0110" } <= 1)
+        engine.disconnect()
+    }
+
+    @Test
+    fun `gas car - no fuel data shows no economy`() = runTest {
+        val (engine, _) = driveGasCar("010D" to "41 0D 60", "012F" to "41 2F 80")
+        assertTrue("Instant Fuel Economy" !in engine.values.value)
+        assertTrue("Trip Fuel Economy" !in engine.values.value)
+        engine.disconnect()
+    }
 }

@@ -1,0 +1,585 @@
+{
+  "customPids": [],
+  "detailViews": {
+    "engine_temps_detail": {
+      "label": "Engine Temperatures",
+      "panels": [
+        {
+          "type": "graph",
+          "label": "Last 5 minutes",
+          "windowSeconds": 300,
+          "series": [
+            {
+              "pidNames": [
+                "Engine Coolant Temperature"
+              ],
+              "label": "COOLANT",
+              "color": "#5AAAFF"
+            },
+            {
+              "pidNames": [
+                "Engine Oil Temperature"
+              ],
+              "label": "OIL",
+              "color": "#FF825A"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "pages": [
+    {
+      "title": "Drive",
+      "label": "Drive",
+      "tiles": [
+        {
+          "id": "nearby_gas_stations",
+          "label": "GAS STATIONS",
+          "values": [
+            {
+              "pidNames": [
+                "Fuel Level"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "fuel_economy",
+          "label": "FUEL ECONOMY",
+          "values": [
+            {
+              "pidNames": [
+                "Instant Fuel Economy"
+              ],
+              "sublabel": "INSTANT"
+            },
+            {
+              "pidNames": [
+                "Trip Fuel Economy"
+              ],
+              "sublabel": "TRIP AVG"
+            },
+            {
+              "pidNames": [
+                "Trip Distance"
+              ],
+              "sublabel": "TRIP"
+            },
+            {
+              "pidNames": [
+                "Trip Fuel Used"
+              ],
+              "sublabel": "FUEL"
+            }
+          ],
+          "gaugeRange": [
+            0,
+            60
+          ],
+          "gaugeColorRules": {
+            "rules": [
+              {
+                "compare": "lt",
+                "threshold": 15,
+                "color": "#DC3C3C"
+              },
+              {
+                "compare": "lt",
+                "threshold": 22,
+                "color": "#E6B428"
+              },
+              {
+                "compare": "gt",
+                "threshold": 35,
+                "color": "#00D4FF"
+              }
+            ],
+            "default": "#3CC864"
+          },
+          "hero": {
+            "type": "dial"
+          },
+          "extraNeedles": [
+            "Vehicle Speed",
+            "Engine Fuel Rate",
+            "Mass Air Flow",
+            "Commanded Air-Fuel Ratio"
+          ]
+        },
+        {
+          "id": "fuel_level",
+          "label": "FUEL LEVEL",
+          "values": [
+            {
+              "pidNames": [
+                "Fuel Level"
+              ]
+            }
+          ],
+          "gaugeRange": [
+            0,
+            100
+          ],
+          "gaugeColorRules": {
+            "rules": [
+              {
+                "compare": "lt",
+                "threshold": 8,
+                "color": "#DC3C3C"
+              },
+              {
+                "compare": "lt",
+                "threshold": 15,
+                "color": "#E6B428"
+              }
+            ],
+            "default": "#3CC864"
+          },
+          "hero": {
+            "type": "dial"
+          }
+        },
+        {
+          "id": "coolant",
+          "label": "COOLANT",
+          "values": [
+            {
+              "pidNames": [
+                "Engine Coolant Temperature"
+              ]
+            }
+          ],
+          "gaugeRange": [
+            -40,
+            140
+          ],
+          "gaugeColorRules": {
+            "rules": [
+              {
+                "compare": "gt",
+                "threshold": 115,
+                "color": "#DC3C3C"
+              },
+              {
+                "compare": "gt",
+                "threshold": 107,
+                "color": "#E6B428"
+              },
+              {
+                "compare": "lt",
+                "threshold": 60,
+                "color": "#28A0DC"
+              }
+            ],
+            "default": "#3CC864"
+          },
+          "hero": {
+            "type": "dial"
+          },
+          "detail": "engine_temps_detail"
+        },
+        {
+          "id": "battery_12v_gas",
+          "label": "12V SYSTEM",
+          "values": [
+            {
+              "pidNames": [
+                "Control Module Voltage"
+              ],
+              "comparePidNames": [
+                "BM6 Voltage",
+                "BM2 Voltage"
+              ],
+              "sublabel": "VOLTS"
+            }
+          ]
+        },
+        {
+          "id": "rpm_load",
+          "label": "RPM / LOAD",
+          "values": [
+            {
+              "pidNames": [
+                "Engine RPM"
+              ],
+              "sublabel": "RPM"
+            },
+            {
+              "pidNames": [
+                "Engine Load"
+              ],
+              "sublabel": "LOAD"
+            }
+          ],
+          "gaugeRange": [
+            0,
+            8000
+          ],
+          "gaugeColorRules": {
+            "rules": [
+              {
+                "compare": "gt",
+                "threshold": 6000,
+                "color": "#DC3C3C"
+              },
+              {
+                "compare": "gt",
+                "threshold": 4500,
+                "color": "#E6B428"
+              }
+            ],
+            "default": "#3CC864"
+          },
+          "hero": {
+            "type": "dial"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Engine",
+      "label": "Engine",
+      "tiles": [
+        {
+          "id": "engine_rpm",
+          "label": "ENGINE RPM",
+          "values": [
+            {
+              "pidNames": [
+                "Engine RPM"
+              ]
+            }
+          ],
+          "gaugeRange": [
+            0,
+            8000
+          ],
+          "gaugeColorRules": {
+            "rules": [
+              {
+                "compare": "gt",
+                "threshold": 6000,
+                "color": "#DC3C3C"
+              },
+              {
+                "compare": "gt",
+                "threshold": 4500,
+                "color": "#E6B428"
+              }
+            ],
+            "default": "#3CC864"
+          },
+          "hero": {
+            "type": "dial"
+          }
+        },
+        {
+          "id": "boost",
+          "label": "BOOST / VACUUM",
+          "values": [
+            {
+              "pidNames": [
+                "Boost Pressure"
+              ],
+              "sublabel": "BOOST"
+            },
+            {
+              "pidNames": [
+                "Intake Manifold Pressure"
+              ],
+              "sublabel": "MAP"
+            }
+          ]
+        },
+        {
+          "id": "throttle",
+          "label": "THROTTLE",
+          "values": [
+            {
+              "pidNames": [
+                "Throttle Position"
+              ]
+            }
+          ],
+          "gaugeRange": [
+            0,
+            100
+          ],
+          "gaugeColorRules": {
+            "rules": [
+              {
+                "compare": "lt",
+                "threshold": 10,
+                "color": "#28A0DC"
+              },
+              {
+                "compare": "lt",
+                "threshold": 50,
+                "color": "#3CC864"
+              },
+              {
+                "compare": "lt",
+                "threshold": 75,
+                "color": "#E6B428"
+              }
+            ],
+            "default": "#DC3C3C"
+          },
+          "hero": {
+            "type": "dial"
+          }
+        },
+        {
+          "id": "engine_load",
+          "label": "ENGINE LOAD",
+          "values": [
+            {
+              "pidNames": [
+                "Engine Load"
+              ]
+            }
+          ],
+          "gaugeRange": [
+            0,
+            100
+          ],
+          "gaugeColorRules": {
+            "rules": [
+              {
+                "compare": "gt",
+                "threshold": 90,
+                "color": "#DC3C3C"
+              },
+              {
+                "compare": "gt",
+                "threshold": 70,
+                "color": "#E6B428"
+              }
+            ],
+            "default": "#3CC864"
+          },
+          "hero": {
+            "type": "dial"
+          }
+        },
+        {
+          "id": "engine_temps",
+          "label": "ENGINE TEMPS",
+          "values": [
+            {
+              "pidNames": [
+                "Engine Coolant Temperature"
+              ],
+              "sublabel": "COOLANT"
+            },
+            {
+              "pidNames": [
+                "Engine Oil Temperature"
+              ],
+              "sublabel": "OIL"
+            },
+            {
+              "pidNames": [
+                "Transmission Temperature",
+                "Transmission Fluid Temperature"
+              ],
+              "sublabel": "TRANS"
+            }
+          ],
+          "hero": {
+            "type": "graph",
+            "windowSeconds": 300,
+            "series": [
+              {
+                "pidNames": [
+                  "Engine Coolant Temperature"
+                ],
+                "label": "COOLANT",
+                "color": "#5AAAFF"
+              },
+              {
+                "pidNames": [
+                  "Engine Oil Temperature"
+                ],
+                "label": "OIL",
+                "color": "#FF825A"
+              },
+              {
+                "pidNames": [
+                  "Transmission Temperature",
+                  "Transmission Fluid Temperature"
+                ],
+                "label": "TRANS",
+                "color": "#E05AE0"
+              }
+            ]
+          },
+          "detail": "engine_temps_detail"
+        },
+        {
+          "id": "intake_air",
+          "label": "AIR TEMPS",
+          "values": [
+            {
+              "pidNames": [
+                "Intake Air Temperature"
+              ],
+              "sublabel": "INTAKE"
+            },
+            {
+              "pidNames": [
+                "Ambient Air Temperature"
+              ],
+              "sublabel": "OUTSIDE"
+            }
+          ]
+        },
+        {
+          "id": "fuel_trims",
+          "label": "FUEL TRIMS",
+          "values": [
+            {
+              "pidNames": [
+                "Short Term Fuel Trim Bank 1"
+              ],
+              "sublabel": "SHORT"
+            },
+            {
+              "pidNames": [
+                "Long Term Fuel Trim Bank 1"
+              ],
+              "sublabel": "LONG"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Diagnostics",
+      "label": "Diagnostics",
+      "tiles": [
+        {
+          "id": "diagnostics",
+          "label": "DIAGNOSTICS",
+          "values": [
+            {
+              "pidNames": [
+                "DTC Code Count",
+                "004_CALC DTC Code Count"
+              ],
+              "sublabel": "CODES"
+            }
+          ],
+          "extraNeedles": [
+            "Vehicle Speed",
+            "Gear Position P"
+          ],
+          "backgroundColorRules": {
+            "rules": [
+              {
+                "pidNames": [
+                  "DTC Code Count",
+                  "004_CALC DTC Code Count"
+                ],
+                "compare": "gt",
+                "threshold": 0,
+                "color": "#DC3C3C"
+              },
+              {
+                "pidNames": [
+                  "DTC Scanned Clean",
+                  "004_CALC DTC Scanned Clean"
+                ],
+                "compare": "eq",
+                "threshold": 1,
+                "color": "#195A2D"
+              }
+            ],
+            "default": "#1C1C1C"
+          }
+        },
+        {
+          "id": "mil_status",
+          "label": "CHECK ENGINE",
+          "values": [
+            {
+              "pidNames": [
+                "MIL Status"
+              ],
+              "sublabel": "LIGHT"
+            },
+            {
+              "pidNames": [
+                "Distance With MIL On"
+              ],
+              "sublabel": "ON FOR"
+            }
+          ],
+          "backgroundColorRules": {
+            "rules": [
+              {
+                "pidNames": [
+                  "MIL Status"
+                ],
+                "compare": "eq",
+                "threshold": 1,
+                "color": "#965A14"
+              }
+            ],
+            "default": "#1C1C1C"
+          }
+        },
+        {
+          "id": "since_cleared",
+          "label": "SINCE CODES CLEARED",
+          "values": [
+            {
+              "pidNames": [
+                "Distance Since Codes Cleared"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "battery_12v_diagnostics",
+          "label": "12V SYSTEM",
+          "values": [
+            {
+              "pidNames": [
+                "Control Module Voltage"
+              ],
+              "comparePidNames": [
+                "BM6 Voltage",
+                "BM2 Voltage"
+              ],
+              "sublabel": "VOLTS"
+            }
+          ]
+        },
+        {
+          "id": "run_time",
+          "label": "RUN TIME",
+          "values": [
+            {
+              "pidNames": [
+                "Engine Run Time"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "odometer",
+          "label": "ODOMETER",
+          "values": [
+            {
+              "pidNames": [
+                "Odometer"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

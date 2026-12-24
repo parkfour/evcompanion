@@ -271,6 +271,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.dashboardLayoutConfig.setPressureUnit(unit)
     }
 
+    fun setFuelEconomyUnit(unit: com.evcompanion.core.units.FuelEconomyUnit) = viewModelScope.launch {
+        container.dashboardLayoutConfig.setFuelEconomyUnit(unit)
+    }
+
     fun setEfficiencyUnit(unit: com.evcompanion.core.units.EfficiencyUnit) = viewModelScope.launch {
         container.dashboardLayoutConfig.setEfficiencyUnit(unit)
     }

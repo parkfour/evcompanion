@@ -58,6 +58,8 @@ object PresetCompatibilityAnalyzer {
                 upper.contains("INSTANT EFFICIENCY") ||
                 upper.contains("TRIP DISTANCE") ||
                 upper.contains("TRIP ENERGY") ||
+                upper.contains("FUEL ECONOMY") ||
+                upper.contains("TRIP FUEL") ||
                 upper.contains("DTC CODE COUNT") ||
                 upper.contains("DTC SCANNED CLEAN") ||
                 // Streamed from EV Route Planner over IPC.

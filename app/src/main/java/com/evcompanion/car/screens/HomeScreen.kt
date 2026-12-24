@@ -115,7 +115,7 @@ class HomeScreen(carContext: CarContext, private val container: AppContainer) : 
         }
 
         return ListTemplate.Builder()
-            .setHeader(Header.Builder().setTitle("EV Companion").setStartHeaderAction(Action.BACK).build())
+            .setHeader(Header.Builder().setTitle("Car Companion").setStartHeaderAction(Action.BACK).build())
             .setSingleList(listBuilder.build())
             .build()
     }

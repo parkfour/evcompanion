@@ -54,6 +54,8 @@ import androidx.core.content.FileProvider
 import com.evcompanion.core.debug.DebugFileLogger
 import com.evcompanion.core.preset.TileCompatibilityStatus
 import com.evcompanion.core.obd.ObdConnectionState
+import com.evcompanion.core.units.FuelEconomyUnit
+import com.evcompanion.core.vehicle.VehicleProfile.FuelType
 import com.evcompanion.phone.viewmodel.MainViewModel
 import com.evcompanion.phone.viewmodel.SavedCar
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +68,8 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
     val presets by viewModel.presets.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
     val savedCars by viewModel.savedCars.collectAsState()
+    val vehicleProfile by viewModel.vehicleProfile.collectAsState()
+    val isIce = vehicleProfile.isIce
     val adapterKey by viewModel.adapterKey.collectAsState()
     val activeId by viewModel.activePresetId.collectAsState()
     val compatibilityReport by viewModel.compatibilityReport.collectAsState()
@@ -536,9 +540,9 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                         supportingContent = {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 val summary = when {
-                                    unitPrefs.isMetric -> "Metric (km, °C, kPa, kWh/100km)"
-                                    unitPrefs.isImperial -> "Imperial (mi, °F, psi, mi/kWh)"
-                                    else -> "Custom (${unitPrefs.distance.label}, ${unitPrefs.temperature.label}, ${unitPrefs.pressure.label}, ${unitPrefs.efficiency.label})"
+                                    unitPrefs.isMetric -> "Metric (km, °C, kPa, ${if (isIce) unitPrefs.fuelEconomy.label else "kWh/100km"})"
+                                    unitPrefs.isImperial -> "Imperial (mi, °F, psi, ${if (isIce) unitPrefs.fuelEconomy.label else "mi/kWh"})"
+                                    else -> "Custom (${unitPrefs.distance.label}, ${unitPrefs.temperature.label}, ${unitPrefs.pressure.label}, ${if (isIce) unitPrefs.fuelEconomy.label else unitPrefs.efficiency.label})"
                                 }
                                 Text(summary)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -618,7 +622,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
 
                                 // Pressure
                                 Column {
-                                    Text("Tire Pressure", style = MaterialTheme.typography.labelMedium)
+                                    Text("Pressure", style = MaterialTheme.typography.labelMedium)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                                         com.evcompanion.core.units.PressureUnit.values().forEach { press ->
                                             FilterChip(
@@ -632,12 +636,18 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
 
                                 // Efficiency
                                 Column {
-                                    Text("Efficiency Metric", style = MaterialTheme.typography.labelMedium)
+                                    Text(if (isIce) "Fuel economy" else "Efficiency", style = MaterialTheme.typography.labelMedium)
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
                                     ) {
-                                        com.evcompanion.core.units.EfficiencyUnit.values().forEach { eff ->
+                                        if (isIce) FuelEconomyUnit.entries.forEach { unit ->
+                                            FilterChip(
+                                                selected = unitPrefs.fuelEconomy == unit,
+                                                onClick = { viewModel.setFuelEconomyUnit(unit) },
+                                                label = { Text(unit.label) },
+                                            )
+                                        } else com.evcompanion.core.units.EfficiencyUnit.values().forEach { eff ->
                                             FilterChip(
                                                 selected = unitPrefs.efficiency == eff,
                                                 onClick = { viewModel.setEfficiencyUnit(eff) },
@@ -667,15 +677,21 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
             }
             item {
                 Text(
-                    "Charging & navigation",
+                    if (isIce) "Gas stations" else "Charging & navigation",
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
             item {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isIce) {
                     Text(
-                        "When State of Charge is shown in the big slot on Android Auto, EV Companion displays nearby charging stations. When battery SoC falls below the threshold, it automatically filters to high-power DC fast chargers. Tapping a station opens it in your navigation app (Google Maps or Waze). Charger data comes from the Alternative Fuel Stations API (NLR) and Open Charge Map; your location is sent to those services to find nearby stations.",
+                        "The Drive page on Android Auto lists nearby gas stations${if (vehicleProfile.fuelType == FuelType.DIESEL) ", leaving out ones known not to sell diesel" else ""}. Tapping one opens it in your navigation app. Fuel level counts as low at ${vehicleProfile.lowFuelThresholdPct.toInt()}% (set in the vehicle profile). Stations come from OpenStreetMap (© OpenStreetMap contributors) through public Overpass servers; your approximate location is sent to them to find nearby stations. Prices aren't available.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                } else Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "When State of Charge is shown in the big slot on Android Auto, Car Companion displays nearby charging stations. When battery SoC falls below the threshold, it automatically filters to high-power DC fast chargers. Tapping a station opens it in your navigation app (Google Maps or Waze). Charger data comes from the Alternative Fuel Stations API (NLR) and Open Charge Map; your location is sent to those services to find nearby stations.",
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     )
                     ListItem(
@@ -819,7 +835,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
             }
             item {
                 Text(
-                    "EV Companion v${com.evcompanion.BuildConfig.VERSION_NAME} (${com.evcompanion.BuildConfig.VERSION_CODE})",
+                    "Car Companion v${com.evcompanion.BuildConfig.VERSION_NAME} (${com.evcompanion.BuildConfig.VERSION_CODE})",
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier

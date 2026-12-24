@@ -163,4 +163,14 @@ class EvTelemetryPacketTest {
         assertEquals(25.0f, p.packMinTempCelsius)
         assertTrue(p.isCharging)
     }
+
+    @Test
+    fun `a combustion car reaches the planner as no car at all`() {
+        val p = EvTelemetryBroadcastService.notConnectedPacket(now)
+        assertFalse(p.obdConnected)
+        assertEquals("", p.vehicleProfileId)
+        assertTrue(p.socPercent.isNaN())
+        assertTrue(p.vehicleSpeedKph.isNaN())
+        assertTrue(p.odometerKm.isNaN())
+    }
 }

@@ -126,4 +126,49 @@ class PresetCompatibilityAnalyzerTest {
         assertNotNull(hvacTile)
         assertEquals(TileCompatibilityStatus.FULLY_SUPPORTED, hvacTile!!.status)
     }
+
+    @Test
+    fun `gas and diesel presets fill the combustion dashboard, except transmission temperature`() {
+        val parsed = DashboardConfigParser.parse(File("src/main/assets/dashboards/ice_default.json").readText())
+        assertTrue(parsed.warnings.toString(), parsed.warnings.isEmpty())
+        val dashboard = parsed.config!!
+        assertEquals(listOf("Drive", "Engine", "Diagnostics"), dashboard.pages.map { it.title })
+        assertEquals("nearby_gas_stations", dashboard.pages[0].tiles[0].id)
+        assertEquals("diagnostics", dashboard.pages[2].tiles[0].id)
+        for (id in listOf("generic_obd2_gas", "generic_obd2_diesel")) {
+            val report = PresetCompatibilityAnalyzer.analyze(loadPreset("$id.csv"), dashboard)
+            assertEquals(listOf("TRANS"), report.tiles.flatMap { it.missingFields })
+        }
+    }
+
+    @Test
+    fun `gas and diesel presets decode real replies`() {
+        for (id in listOf("generic_obd2_gas", "generic_obd2_diesel")) {
+            val result = TorquePresetParser.parse(File("src/main/assets/presets/$id.csv").readText())
+            assertEquals("$id: every line must parse", 24, result.rows.size)
+            val rows = result.rows.associateBy { it.name.substring(4).removePrefix("CALC ") }
+            fun decode(name: String, vararg bytes: Int) =
+                rows.getValue(name).formula.evaluate(ByteArray(bytes.size) { bytes[it].toByte() })
+            assertEquals(750.0, decode("Engine RPM", 0x0B, 0xB8), 0.0)
+            assertEquals(90.0, decode("Engine Coolant Temperature", 130), 0.0)
+            assertEquals(0.0, decode("Short Term Fuel Trim Bank 1", 128), 0.0)
+            assertEquals(14.1, decode("Control Module Voltage", 0x37, 0x14), 0.001)
+            assertEquals(1.0, decode("MIL Status", 0x81, 7, 0, 0), 0.0)
+            assertEquals(0.0, decode("MIL Status", 0x01, 7, 0, 0), 0.0)
+            assertEquals(1.0, decode("Commanded Air-Fuel Ratio", 0x80, 0), 0.0)
+            assertEquals(6.55, decode("Engine Fuel Rate", 0, 131), 0.001)
+            assertEquals(12345.6, decode("Odometer", 0, 1, 0xE2, 0x40), 0.001)
+            val boost = rows.getValue("Boost Pressure").formula
+                .evaluate(resolved = mapOf("000_Intake Manifold Pressure" to 180.0, "000_Barometric Pressure" to 100.0))
+            assertEquals(80.0, boost, 0.0)
+        }
+    }
+
+    @Test
+    fun `the engine category holds gas-car PIDs and no EV ones`() {
+        File("src/main/assets/presets").listFiles { f -> f.extension == "csv" }.orEmpty().forEach { file ->
+            val engineRows = TorquePresetParser.parse(file.readText()).rows.filter { it.category == PidCategory.ENGINE }
+            assertEquals("${file.name}: ${engineRows.map { it.name }}", file.name.startsWith("generic_obd2"), engineRows.isNotEmpty())
+        }
+    }
 }
