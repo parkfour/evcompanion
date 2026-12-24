@@ -92,7 +92,9 @@ class BluetoothClassicObdTransport(context: Context) : ObdTransport {
         _connectionState.value = ObdConnectionState.Disconnected
     }
 
-    override suspend fun sendRaw(command: String): String {
+    override suspend fun sendRaw(command: String): String = sendRaw(command, COMMAND_TIMEOUT_MILLIS)
+
+    override suspend fun sendRaw(command: String, timeoutMillis: Long): String {
         val out = output ?: throw ObdTransportException("Not connected")
         val inp = input ?: throw ObdTransportException("Not connected")
         return try {
@@ -102,7 +104,7 @@ class BluetoothClassicObdTransport(context: Context) : ObdTransport {
                 out.flush()
             }
             DebugFileLogger.i(TAG, "TX: $command")
-            val response = readUntilPrompt(inp)
+            val response = readUntilPrompt(inp, timeoutMillis)
             DebugFileLogger.i(TAG, "RX: ${response.replace("\r", "\\r").replace("\n", "\\n")}")
             response
         } catch (e: IOException) {
@@ -130,9 +132,9 @@ class BluetoothClassicObdTransport(context: Context) : ObdTransport {
      * cancellation. A watchdog coroutine force-closes the socket on timeout, which reliably
      * unblocks the stuck read with an IOException. Uses a chunked buffer for high read throughput.
      */
-    private suspend fun readUntilPrompt(input: InputStream): String = coroutineScope {
+    private suspend fun readUntilPrompt(input: InputStream, timeoutMillis: Long): String = coroutineScope {
         val watchdog = launch {
-            delay(COMMAND_TIMEOUT_MILLIS)
+            delay(timeoutMillis)
             runCatching { socket?.close() }
         }
         try {
@@ -162,12 +164,18 @@ class BluetoothClassicObdTransport(context: Context) : ObdTransport {
 
     /** Same watchdog-close pattern as [readUntilPrompt] - see its doc for why a plain timeout doesn't work here. */
     private suspend fun BluetoothSocket.connectWithTimeout(timeoutMillis: Long) = coroutineScope {
+        var connected = false
         val watchdog = launch {
-            delay(timeoutMillis)
-            runCatching { close() }
+            // Also on cancellation: moving on to the next saved adapter must not wait for this one.
+            try {
+                delay(timeoutMillis)
+            } finally {
+                if (!connected) runCatching { close() }
+            }
         }
         try {
             withContext(Dispatchers.IO) { connect() }
+            connected = true
         } finally {
             watchdog.cancel()
         }

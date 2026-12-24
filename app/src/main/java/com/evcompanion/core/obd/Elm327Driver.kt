@@ -35,6 +35,16 @@ class Elm327Driver(
     var diagnosticSessions: Map<String, String> = emptyMap()
     private val sessionOpenedAtMs = mutableMapOf<String, Long>()
 
+    /**
+     * Let the adapter find the car's protocol instead of forcing 11-bit CAN - any combustion car
+     * might be on 29-bit CAN, or before 2008 not on CAN at all. Requests without a header then go
+     * to the protocol's own broadcast address. Set before [initialize].
+     */
+    var autoProtocol = false
+    private var ownHeaderActive = false
+    /** The whole-car address on the protocol the search found; null when that isn't CAN. */
+    private var broadcastHeader: String? = null
+
     private var protocol29Bit = false
     private var extendedAddressActive = false
     private var customFlowControlActive = false
@@ -54,6 +64,7 @@ class Elm327Driver(
         protocol29Bit = false
         extendedAddressActive = false
         customFlowControlActive = false
+        ownHeaderActive = false
         sessionOpenedAtMs.clear()
         // 1. Reset adapter
         transport.sendRaw("ATZ")
@@ -73,6 +84,21 @@ class Elm327Driver(
         transport.sendRaw("ATCAF1")
         // 9. CAN flow control ON
         transport.sendRaw("ATCFC1")
+        if (autoProtocol) {
+            transport.sendRaw("ATSP0")
+            // The first request makes the adapter search every protocol, which can take far longer
+            // than a normal reply. Get it over with here; a car that stays silent shows up as no data.
+            transport.sendRaw("0100", PROTOCOL_SEARCH_TIMEOUT_MS)
+            // e.g. "A6": found automatically, protocol 6. 6/8 are 11-bit CAN, 7/9 29-bit CAN.
+            val found = transport.sendRaw("ATDPN").trim().lastOrNull()
+            protocol29Bit = found == '7' || found == '9'
+            broadcastHeader = when (found) {
+                '6', '8' -> "7DF"
+                '7', '9' -> "18DB33F1"
+                else -> null
+            }
+            return
+        }
         // 10. Protocol 6: ISO 15765-4 CAN (11 bit ID, 500 kbaud) - standard for modern EVs
         val sp6 = transport.sendRaw("ATSP6")
         if (sp6.contains("ERROR", ignoreCase = true) || sp6.contains("?", ignoreCase = true)) {
@@ -88,9 +114,14 @@ class Elm327Driver(
      * - `18DACBF1`: full 29-bit CAN ID (protocol 7), sent as priority (ATCP) + low 24 bits (ATSH)
      */
     suspend fun setHeader(header: String?) {
-        if (header == null || header == currentHeader) return
+        if (header == null) {
+            if (autoProtocol && ownHeaderActive) restoreBroadcast()
+            return
+        }
+        if (header == currentHeader) return
         // Until every step below succeeds the adapter's state is unknown: never skip the next switch.
         currentHeader = null
+        ownHeaderActive = true
         val key = header.uppercase()
         val id = key.substringBefore(':')
         val extendedAddress = key.substringAfter(':', "").ifEmpty { null }
@@ -130,6 +161,12 @@ class Elm327Driver(
             customFlowControlActive = false
         }
         currentHeader = header
+    }
+
+    /** Back to asking the whole car, after requests to single modules. */
+    private suspend fun restoreBroadcast() {
+        broadcastHeader?.let { setHeader(it) }
+        ownHeaderActive = false
     }
 
     private suspend fun openSessionIfNeeded(header: String?) {
@@ -212,5 +249,6 @@ class Elm327Driver(
     private companion object {
         /** Well inside the usual 5 s UDS S3 session timeout. */
         const val SESSION_REFRESH_MS = 2_000L
+        const val PROTOCOL_SEARCH_TIMEOUT_MS = 20_000L
     }
 }

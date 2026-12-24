@@ -3,7 +3,9 @@ package com.evcompanion.core.obd.dtc
 import com.evcompanion.core.debug.DebugFileLogger
 import com.evcompanion.core.obd.Elm327Driver
 import com.evcompanion.core.obd.ObdResponseParser
+import com.evcompanion.core.obd.ObdTransportException
 import com.evcompanion.core.preset.Preset
+import kotlinx.coroutines.CancellationException
 
 /**
  * Executes vehicle-agnostic Diagnostic Trouble Code (DTC) scans and clear routines.
@@ -56,6 +58,8 @@ class DtcScanner(
         val results = mutableListOf<DtcCode>()
         val successfullyScanned = mutableListOf<String>()
         val total = targetHeaders.size
+        // On a car whose protocol was auto-detected, 7DF may not even be a valid address.
+        val broadcast = if (driver.autoProtocol) null else "7DF"
 
         for ((index, header) in targetHeaders.withIndex()) {
             val ecuName = resolveEcuName(header)
@@ -64,13 +68,18 @@ class DtcScanner(
             if (header == "7DF") {
                 // Universal SAE J1979 Mode 03 on broadcast address
                 try {
-                    val bytes = driver.executeDiagnosticCommand("03", "7DF")
+                    val bytes = driver.executeDiagnosticCommand("03", broadcast)
                     val dtcs = DtcParser.parseStandardObdDtc(bytes, "7DF", ecuName)
                     results.addAll(dtcs)
                     successfullyScanned.add("7DF")
                     DebugFileLogger.i(TAG, "Scanned 7DF (Mode 03): ${dtcs.size} codes found")
                 } catch (e: ObdResponseParser.ObdErrorResponseException) {
-                    // "NO DATA" is the expected positive sign that no DTCs are set
+                    // "NO DATA" is the expected positive sign that no DTCs are set. With an
+                    // auto-detected protocol anything else means the car wasn't reached: not "clean".
+                    if (driver.autoProtocol && !e.token.equals("NO DATA", ignoreCase = true)) {
+                        DebugFileLogger.w(TAG, "Broadcast scan failed: ${e.token}")
+                        continue
+                    }
                     successfullyScanned.add("7DF")
                     DebugFileLogger.i(TAG, "Scanned 7DF: Clean (${e.token})")
                 } catch (e: Exception) {
@@ -99,6 +108,9 @@ class DtcScanner(
             }
         }
 
+        if (driver.autoProtocol && successfullyScanned.isEmpty()) {
+            throw ObdTransportException("The car did not answer the scan")
+        }
         return DtcScanResult(
             codes = results.distinctBy { "${it.header}:${it.code}" },
             scannedHeaders = successfullyScanned,
@@ -127,6 +139,8 @@ class DtcScanner(
 
         val cleared = mutableListOf<String>()
         val total = targetHeaders.size
+
+        if (driver.autoProtocol) return clearStandard(driver, onProgress)
 
         for ((index, header) in targetHeaders.withIndex()) {
             onProgress?.invoke(header, index + 1, total)
@@ -165,5 +179,26 @@ class DtcScanner(
             success = cleared.isNotEmpty(),
             clearedHeaders = cleared,
         )
+    }
+
+    /**
+     * Mode 04 on a combustion car. Only its positive reply (44) counts: many cars refuse with the
+     * engine running, and newer ones with a security gateway don't pass the command on at all.
+     */
+    private suspend fun clearStandard(
+        driver: Elm327Driver,
+        onProgress: ((String, Int, Int) -> Unit)?,
+    ): DtcClearResult {
+        onProgress?.invoke("7DF", 1, 1)
+        val accepted = try {
+            driver.executeDiagnosticCommand("04", null).firstOrNull() == 0x44.toByte()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DebugFileLogger.w(TAG, "Mode 04 refused: ${e.message}")
+            false
+        }
+        return if (accepted) DtcClearResult(success = true, clearedHeaders = listOf("7DF"))
+        else DtcClearResult(success = false, errorMessage = "Car refused. Try ignition on, engine off")
     }
 }

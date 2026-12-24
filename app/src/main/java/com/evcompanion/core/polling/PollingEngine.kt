@@ -19,6 +19,7 @@ import com.evcompanion.core.preset.PresetEvaluator
 import com.evcompanion.core.preset.QueryGroup
 import com.evcompanion.core.vehicle.VehicleProfile
 import com.evcompanion.ipc.EvTelemetryBroadcastService
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -111,6 +112,7 @@ class PollingEngine(
 
     /** Hands the driver the profile's per-ECU addressing quirks (receive filters, flow control). */
     private fun applyEcuLinks(driver: Elm327Driver) {
+        driver.autoProtocol = _vehicleProfile.value.isIce
         val ecus = _vehicleProfile.value.ecus
         driver.receiveFilters = ecus.mapNotNull { e -> e.receiveFilter?.let { e.header to it.uppercase() } }.toMap()
         driver.flowControlHeaders = ecus.filter { it.flowControl }.map { it.header }.toSet()
@@ -141,7 +143,10 @@ class PollingEngine(
     val isConnecting: Boolean get() = connectJob?.isActive == true
 
     // Group-level next poll timestamp tracking (epoch ms)
-    private val nextPollAt = mutableMapOf<QueryGroup, Long>()
+    private val nextPollAt = ConcurrentHashMap<QueryGroup, Long>()
+    /** Groups that have answered / failed since the preset was set - see [failureBackoffMillis]. */
+    private val answeredGroups: MutableSet<QueryGroup> = ConcurrentHashMap.newKeySet()
+    private val failuresInARow = ConcurrentHashMap<QueryGroup, Int>()
 
     // Subscriptions use a plain synchronized block so Car App Library Screen onDestroy can call synchronously
     private val subscribersLock = Any()
@@ -343,16 +348,22 @@ class PollingEngine(
         _connectionState.value = ObdConnectionState.Disconnected
         lock.withLock {
             lastKnownRaw.clear()
-            nextPollAt.clear()
+            forgetPolls()
             setObdValues(emptyMap())
         }
+    }
+
+    private fun forgetPolls() {
+        nextPollAt.clear()
+        answeredGroups.clear()
+        failuresInARow.clear()
     }
 
     suspend fun setActivePreset(preset: Preset) = lock.withLock {
         activePreset = preset
         _activePresetState.value = preset
         lastKnownRaw.clear()
-        nextPollAt.clear()
+        forgetPolls()
         setObdValues(emptyMap())
     }
 
@@ -432,6 +443,7 @@ class PollingEngine(
             h.isEmpty() -> when {
                 pid.startsWith("010D") -> 100L // Speed
                 pid.startsWith("01A6") -> 30_000L // Odometer
+                pid in DYNAMIC_MODE_01_PIDS -> 250L
                 else -> 1_000L
             }
             else -> 500L
@@ -446,7 +458,9 @@ class PollingEngine(
      */
     private fun keepAliveGroups(preset: Preset): Map<QueryGroup, Long> {
         if (!checkingData && !carConnected) return emptyMap()
-        val name = EvTelemetryBroadcastService.resolveRow(preset.rows.map { it.name }, _vehicleProfile.value.roles.soc)
+        val profile = _vehicleProfile.value
+        val role = if (profile.isIce) profile.roles.rpm + profile.roles.speed else profile.roles.soc
+        val name = EvTelemetryBroadcastService.resolveRow(preset.rows.map { it.name }, role)
         val groups = name?.let { getActiveQueryGroups(preset, emptySet(), emptySet(), emptySet(), setOf(it)) }.orEmpty()
         return groups.ifEmpty {
             preset.queryGroups.firstOrNull()
@@ -496,6 +510,16 @@ class PollingEngine(
             activeMap[group] = maxOf(requested, minSafe)
         }
         return activeMap
+    }
+
+    /**
+     * A gas preset lists every standard PID and each car supports only some, so one that has never
+     * answered is asked less and less often. One that has answered keeps the short retry.
+     */
+    private fun failureBackoffMillis(group: QueryGroup): Long {
+        if (!_vehicleProfile.value.isIce || group in answeredGroups) return FAILURE_BACKOFF_MILLIS
+        val failures = failuresInARow.merge(group, 1, Int::plus) ?: 1
+        return (FAILURE_BACKOFF_MILLIS shl (failures - 1).coerceAtMost(10)).coerceAtMost(MAX_UNSUPPORTED_BACKOFF_MILLIS)
     }
 
     private suspend fun pollLoop() {
@@ -569,6 +593,8 @@ class PollingEngine(
                     }
                     val interval = activeGroups[group] ?: FAST_POLL_INTERVAL_MILLIS
                     nextPollAt[group] = timeProvider() + interval
+                    failuresInARow.remove(group)
+                    answeredGroups += group
                     polledNames += decoded.keys
                     anySuccess = true
                 } catch (e: CancellationException) {
@@ -577,7 +603,7 @@ class PollingEngine(
                     DebugFileLogger.w(TAG, "Query failed for header=${group.header} pid=${group.modeAndPid}: ${e.message}")
                     currentDriver.resetHeaderTracking()
                     // Back off failing group temporarily so it doesn't repeatedly stall the loop
-                    nextPollAt[group] = timeProvider() + 2500L
+                    nextPollAt[group] = timeProvider() + failureBackoffMillis(group)
                 }
             }
 
@@ -659,7 +685,8 @@ class PollingEngine(
 
                 setObdValues(merged)
                 DebugFileLogger.i(TAG, "poll cycle: ${sortedDueGroups.size} groups in ${timeProvider() - cycleStartMillis}ms")
-            } else {
+            } else if (!_vehicleProfile.value.isIce || answeredGroups.isEmpty() || sortedDueGroups.any { it in answeredGroups }) {
+                // (On ICE, a cycle of nothing but PIDs this car never supported says nothing about the link.)
                 consecutiveFailedCycles++
                 val address = lastDeviceAddress
                 if (consecutiveFailedCycles >= RECONNECT_AFTER_FAILED_CYCLES && connectJob?.isActive != true && address != null) {
@@ -691,6 +718,10 @@ class PollingEngine(
         const val FAST_POLL_INTERVAL_MILLIS = 150L
         const val MEDIUM_POLL_INTERVAL_MILLIS = 2000L
         const val SLOW_POLL_INTERVAL_MILLIS = 8000L
+        private const val FAILURE_BACKOFF_MILLIS = 2_500L
+        private const val MAX_UNSUPPORTED_BACKOFF_MILLIS = 5 * 60_000L
+        /** Load, manifold pressure, RPM, mass air flow, throttle, fuel rate: worth more than one reading a second. */
+        private val DYNAMIC_MODE_01_PIDS = setOf("0104", "010B", "010C", "0110", "0111", "015E")
         private const val RECONNECT_AFTER_FAILED_CYCLES = 5
 
         /**

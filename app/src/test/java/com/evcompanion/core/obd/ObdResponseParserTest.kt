@@ -89,4 +89,16 @@ class ObdResponseParserTest {
         assertEquals(0x22, exception.service)
         assertEquals(0x31, exception.nrc)
     }
+
+    @Test
+    fun `a successful bus init ahead of the data is not an error`() {
+        assertArrayEquals(byteArrayOf(0x41, 0x0D, 0x28), ObdResponseParser.parseBytes("BUS INIT: OK\r41 0D 28"))
+        assertArrayEquals(byteArrayOf(0x41, 0x0D, 0x28), ObdResponseParser.parseBytes("BUS INIT: ...OK\r\n41 0D 28"))
+    }
+
+    @Test
+    fun `a failed bus init is an error`() {
+        assertThrows(ObdResponseParser.ObdErrorResponseException::class.java) { ObdResponseParser.parseBytes("BUS INIT: ...ERROR") }
+        assertThrows(ObdResponseParser.ObdErrorResponseException::class.java) { ObdResponseParser.parseBytes("BUS INIT:") }
+    }
 }

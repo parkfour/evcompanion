@@ -343,4 +343,29 @@ class PollingEngineTest {
         assertEquals(false, PollingEngine.isStaleTpms("22C00B", fresh))
         assertEquals(false, PollingEngine.isStaleTpms("220101", stale))
     }
+
+    @Test
+    fun `gas car - an unsupported PID is asked less and less without dropping the link`() = runTest {
+        val preset = Preset(
+            "gas", "Gas",
+            listOf(
+                PidRow("Fuel Level", "Fuel", "012F", null, Formula.parse("a*100/255"), 0.0, 100.0, "%"),
+                PidRow("Engine Oil Temperature", "Oil", "015C", null, Formula.parse("a-40"), -40.0, 210.0, "C"),
+            ),
+        )
+        val transport = FakeObdTransport()
+        transport.respondTo("012F", "41 2F 80")
+        val engine = PollingEngine(TestTransportFactory(transport), backgroundScope, timeProvider = { testScheduler.currentTime })
+        engine.setVehicleProfile(VehicleProfile(powertrain = VehicleProfile.Powertrain.ICE))
+        engine.setActivePreset(preset)
+        engine.subscribeSlowNames(setOf("Fuel Level", "Engine Oil Temperature"))
+        engine.connect("00:11:22:33:44:55")
+        advanceTimeBy(10 * 60_000L)
+
+        assertEquals(1, transport.sentCommands.count { it == "ATZ" })
+        val asked = transport.sentCommands.count { it == "015C" }
+        assertTrue("asked $asked times", asked in 5..10)
+        assertTrue(transport.sentCommands.contains("ATSP0"))
+        engine.disconnect()
+    }
 }

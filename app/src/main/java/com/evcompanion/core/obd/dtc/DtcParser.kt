@@ -6,6 +6,8 @@ package com.evcompanion.core.obd.dtc
  */
 object DtcParser {
 
+    private const val NON_CAN_FRAME = 7
+
     /**
      * Parses bytes from a UDS Service 0x19 (ReadDTCInformation) sub-function 0x02 response.
      * Expected positive response payload:
@@ -63,6 +65,11 @@ object DtcParser {
         // into a phantom C0300.
         splitCanRecords(bytes, sid)?.let { records ->
             return records.flatMap { decodePairs(it, 0, header, ecuName) }
+        }
+
+        // Before CAN there is no count: each ECU sends 7-byte frames, always three codes, zero-padded.
+        if (bytes.size % NON_CAN_FRAME == 0 && (bytes.indices step NON_CAN_FRAME).all { (bytes[it].toInt() and 0xFF) == sid }) {
+            return bytes.asList().chunked(NON_CAN_FRAME).flatMap { decodePairs(it.toByteArray(), 1, header, ecuName) }
         }
 
         // If (bytes.size - 1) is odd, offset 1 is the DTC count byte. If even, DTCs start at offset 1.

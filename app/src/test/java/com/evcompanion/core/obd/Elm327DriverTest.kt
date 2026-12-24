@@ -230,4 +230,55 @@ class Elm327DriverTest {
         assertArrayEquals(byteArrayOf(0xFF.toByte(), 0xFB.toByte()), bytes.copyOfRange(0, 2))
         assertEquals(0x41, bytes[31].toInt() and 0xFF) // af/2 -> SOC display 32.5%
     }
+
+    @Test
+    fun `auto protocol searches instead of forcing 11-bit CAN, and sends no header`() = runTest {
+        val transport = FakeObdTransport()
+        transport.respondTo("0100", "SEARCHING...\r41 00 BE 3E B8 13")
+        transport.respondTo("ATDPN", "A6")
+        transport.respondTo("010C", "41 0C 0B B8")
+        val driver = Elm327Driver(transport).apply { autoProtocol = true }
+
+        driver.initialize()
+        val data = driver.requestPid("010C", null)
+
+        assertEquals(listOf("ATSP0", "0100", "ATDPN", "010C"), transport.sentCommands.takeLast(4))
+        assertArrayEquals(byteArrayOf(0x0B, 0xB8.toByte()), data)
+    }
+
+    @Test
+    fun `auto protocol goes back to the whole car after asking one module`() = runTest {
+        val transport = FakeObdTransport()
+        transport.respondTo("ATDPN", "A6")
+        transport.respondTo("221E1C", "62 1E 1C 50")
+        transport.respondTo("010C", "41 0C 0B B8")
+        val driver = Elm327Driver(transport).apply { autoProtocol = true }
+        driver.initialize()
+        transport.sentCommands.clear()
+
+        driver.requestPid("221E1C", "7E1")
+        driver.requestPid("010C", null)
+        driver.requestPid("010C", null)
+
+        assertEquals(listOf("ATSH 7E1", "221E1C", "ATSH 7DF", "010C", "010C"), transport.sentCommands)
+    }
+
+    @Test
+    fun `auto protocol uses the 29-bit whole-car address on a 29-bit car`() = runTest {
+        val transport = FakeObdTransport()
+        transport.respondTo("ATDPN", "A7")
+        transport.respondTo("221E1C", "62 1E 1C 50")
+        transport.respondTo("010C", "41 0C 0B B8")
+        val driver = Elm327Driver(transport).apply { autoProtocol = true }
+        driver.initialize()
+        transport.sentCommands.clear()
+
+        driver.requestPid("221E1C", "18DA18F1")
+        driver.requestPid("010C", null)
+
+        assertEquals(
+            listOf("ATCP 18", "ATSH DA18F1", "221E1C", "ATCP 18", "ATSH DB33F1", "010C"),
+            transport.sentCommands,
+        )
+    }
 }
