@@ -1,6 +1,6 @@
 # Vehicle Profiles (`vehicle.json`)
 
-EV Companion uses three configuration files, each with one job:
+Car Companion uses three configuration files, each with one job:
 
 | File | What it describes | How-to |
 |---|---|---|
@@ -54,6 +54,9 @@ to state what is different about your car.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `name` | String | `"Generic"` | Shown in the phone app so you can tell which profile is active. |
+| `powertrain` | `"ev"` or `"ice"` | `"ev"` | `"ice"` = a car that burns fuel (including non-plug-in hybrids): fuel economy, gas stations and the gas dashboard instead of charging, chargers and the Route Planner link. **An imported gas-car CSV needs a profile with `"powertrain": "ice"`**; without it the car is treated as an EV. |
+| `fuelType` | `"gasoline"` or `"diesel"` | `"gasoline"` | `"ice"` only. Picks the fuel-economy calculation and which gas stations are listed. |
+| `lowFuelThresholdPct` | Number | `15` | `"ice"` only. At or below this fuel level the gas station list is marked LOW FUEL. |
 | `roles` | Object | see below | Which PID plays which part in the app's calculations. |
 | `packCurrentPositiveIsDischarge` | Boolean | `true` | `true` if your BMS reports current as **positive while driving** and negative while charging. Set `false` if it's the other way round. |
 | `charging` | Object | see below | Thresholds for the automatic switch to the Charging page. |
@@ -76,6 +79,22 @@ row called `000_Battery Current`.
 | `energyDischarged` | `["Cumulative Energy Discharged"]` | Trip energy and trip efficiency. |
 | `energyCharged` | `["Cumulative Energy Charged"]` | Trip energy (regen) and trip efficiency. |
 | `motorSpeeds` | `[]` | **One entry per drive motor.** Charging detection only counts as "charging" when every listed motor is stopped, so regenerative braking never triggers it. Leave empty to turn charging detection off. |
+
+#### Combustion cars (`"powertrain": "ice"`)
+
+| Role | Default | Used for |
+|---|---|---|
+| `speed` | `["Vehicle Speed"]` | Fuel economy and trip distance. |
+| `fuelRate` | `["Engine Fuel Rate"]` | Fuel economy, preferred source. Must be in **L/h**. |
+| `maf` | `["Mass Air Flow"]` | Fuel economy when there is no fuel rate. Must be in **g/s**. |
+| `lambda` | `["Commanded Air-Fuel Ratio"]` | Diesel only: air flow is only usable together with this ratio (1.0 = stoichiometric). Without it, and without a fuel rate, economy shows `--`. |
+| `fuelLevel` | `["Fuel Level"]` | The low-fuel marking, in %. |
+| `rpm` | `["Engine RPM"]` | Checking that the car answers. |
+
+`coolantTemp`, `oilTemp`, `transTemp`, `intakeTemp`, `boostOrMap`, `barometricPressure` and
+`batteryVoltage` are accepted too, but nothing uses them yet: the dashboard finds those values by PID name.
+
+A minimal gas-car profile: `{ "name": "My van", "powertrain": "ice", "fuelType": "gasoline" }`
 
 ### Charging detection (`charging`)
 

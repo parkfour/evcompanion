@@ -1,14 +1,15 @@
 # Custom Vehicle PID Files (`*.csv`)
 
-**EV Companion** supports standard Torque Pro-compatible custom PID CSV files, allowing you to bring telemetry definitions for any electric vehicle (e.g., Hyundai Ioniq 5 / Kia EV6, Kia Niro, Chevy Bolt, Ford Mustang Mach-E, etc.).
+**Car Companion** supports standard Torque Pro-compatible custom PID CSV files, allowing you to bring telemetry definitions for any electric, gas or diesel vehicle.
 
-You can import PID files directly from the phone app (**Presets tab → Import PID file (CSV)**).
+You can import PID files directly from the phone app (**Settings tab → Import local PID file (CSV)**).
 
 ---
 
 ## Overview
 
-* **Bring Your Own EV**: If your vehicle's telemetry PIDs are known, you can import a CSV file to monitor battery cells, motor RPM, temperatures, power limits, and custom metrics.
+* **Bring Your Own Car**: If your vehicle's telemetry PIDs are known, you can import a CSV file to monitor battery cells, motor RPM, temperatures, power limits, and custom metrics.
+* **Gas and Diesel Cars**: After importing a CSV for a combustion car, also import a vehicle profile with `"powertrain": "ice"` (see [VEHICLE_CONFIG.md](VEHICLE_CONFIG.md)); otherwise the app treats it as an EV. `generic_obd2_gas.csv` and `generic_obd2_diesel.csv` are good starting points: keep their names, since the gas dashboard and fuel economy look values up by name.
 * **Vehicle-Agnostic DTC Diagnostics**: The app's Diagnostic Trouble Code (DTC) scanner automatically derives its target ECU headers (e.g., `7E4`, `7E2`, `7E5`, `7DF`) directly from the headers specified in your active PID file.
 * **Dashboard Integration**: The Android Auto dashboard maps its gauges and graphs to PIDs using the `Name` column defined in your CSV.
 * **Safe & Non-Destructive**: Malformed rows or formula typos are skipped with line-by-line warnings rather than rejecting the whole file. User-imported presets can be removed anytime with the **Delete** button.
@@ -33,7 +34,7 @@ Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
 | **`Equation`** | Yes | Mathematical formula to decode raw response bytes into engineering units. | `((SIGNED(a)*256)+b)/10` |
 | **`Min Value`** | No | Lower sensor range hint. | `-100` |
 | **`Max Value`** | No | Upper sensor range hint. | `300` |
-| **`Units`** | No | Display units. | `kW`, `V`, `A`, `°C`, `%`, `psi` |
+| **`Units`** | No | Display units. `on/off` shows a 0/1 value as OFF/ON. | `kW`, `V`, `A`, `°C`, `%`, `psi`, `L/h`, `on/off` |
 | **`Header`** | Yes* | Target CAN ECU address in hex (e.g., `7E4` for BMS, `7E2` for MCU). Leave blank or `7DF` for broadcast OBD. Also `6F1:07` (extended address) or a full 29-bit ID like `18DACBF1` - see VEHICLE_CONFIG.md. | `7E4` |
 
 *\*Lines starting with `~` are treated as comments and ignored.*
@@ -42,7 +43,7 @@ Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
 
 ## Formula Syntax & Functions
 
-EV Companion supports standard Torque equation syntax:
+Car Companion supports standard Torque equation syntax:
 
 ### Raw Byte Access
 * **`a`, `b`, `c`, ... `z`, `aa`, `ab`, ...**: bytes of the response payload by position: `a` is

@@ -1,6 +1,6 @@
 # Customizing Your Android Auto Dashboard (`config.json`)
 
-**EV Companion** allows you to fully customize what appears on your car's screen by importing a custom dashboard layout JSON file directly from the phone app (**Settings tab → Dashboard layout → Import dashboard JSON**).
+**Car Companion** allows you to fully customize what appears on your car's screen by importing a custom dashboard layout JSON file directly from the phone app (**Settings tab → Dashboard layout → Import dashboard JSON**).
 
 ---
 
@@ -18,6 +18,16 @@
 
 * **Lenient Parsing**: If there's a typo in a single tile or color rule, the app skips just that item and displays a helpful warning under the import button rather than crashing or rejecting the whole file.
 * **One-Tap Reset**: You can revert back to the factory layout anytime by tapping **"Reset to default"**.
+
+---
+
+## EV and Gas Layouts
+
+EVs and combustion cars (`"powertrain": "ice"` in the [vehicle profile](VEHICLE_CONFIG.md)) have separate default layouts
+(`default.json` and `ice_default.json` in `app/src/main/assets/dashboards/`). An imported layout applies to the kind of car
+selected when you import it, and is saved with the connected adapter.
+
+Fuel values the app calculates for combustion cars: `Instant Fuel Economy`, `Trip Fuel Economy`, `Trip Distance`, `Trip Fuel Used`.
 
 ---
 
@@ -74,7 +84,8 @@ Example - while the planner is linked, the route tile takes Pack V/I/P's spot on
 | `series` | Array | Graph lines: `{ "pidNames": [...], "label": "...", "color": "#RRGGBB", "negate": false }`. |
 | `windowSeconds` | Number | How many seconds of history the graph shows (default `300`). History is kept in memory only. |
 
-Two tile ids get a special hero: `nearby_chargers` shows the nearby-charger list across the
+The `nearby_gas_stations` tile works like `nearby_chargers` below, for combustion cars: the nearest gas stations with NAV buttons.
+Two more tile ids get a special hero: `nearby_chargers` shows the nearby-charger list across the
 whole big slot, and `state_of_charge` shows the SoC dial above a shorter charger list.
 `motor_rpm` with three values (front RPM, rear RPM, pedal %) shows the pedal dial on the left
 and the RPM readouts on the right (rear only on a rear-drive car). As a normal tile it shows a

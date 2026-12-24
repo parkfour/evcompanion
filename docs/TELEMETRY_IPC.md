@@ -1,6 +1,6 @@
 # Telemetry IPC (for companion apps)
 
-EV Companion streams live car telemetry to other apps on the same phone over an AIDL bound
+Car Companion streams live car telemetry to other apps on the same phone over an AIDL bound
 service, `com.evcompanion.ipc.EvTelemetryBroadcastService`. Built for a route/charging planner
 that needs SOC, efficiency, temperatures and charging state.
 
@@ -31,15 +31,17 @@ trusting any field from the version-2 or version-3 blocks. Bump `CURRENT_VERSION
 - `registerCallback` immediately pushes the current packet, then one every **3 s**
   (`BROADCAST_INTERVAL_MS`, fixed; the contract is 2-5 s).
 - `getLatestTelemetry()` returns a fresh snapshot on demand.
-- The callback is `oneway`, so a slow subscriber never blocks EV Companion. It arrives on a
+- While a gas or diesel car is selected, subscribers get one packet with `obdConnected = false`, a
+  blank `vehicleProfileId` and no readings, then nothing until an EV is selected again.
+- The callback is `oneway`, so a slow subscriber never blocks Car Companion. It arrives on a
   binder thread; post to main before touching UI.
 - Streaming runs only while at least one callback is registered. Meanwhile the service asks the
   polling engine for the PIDs it needs every 2 s (medium tier), so the packet fills in even when
   no dashboard page shows them. With no subscribers it does nothing.
-- `requestOpenDashboard()` (oneway, appended in 0.22.0): posts a "Back to EV Companion" heads-up
-  on the car screen; tapping it opens EV Companion's car app. For a "back to the dashboard"
+- `requestOpenDashboard()` (oneway, appended in 0.22.0): posts a "Back to Car Companion" heads-up
+  on the car screen; tapping it opens Car Companion's car app. For a "back to the dashboard"
   button in another car app - Android Auto won't let one car app start another. Older EV
-  Companions ignore the call; nothing shows if EV Companion's notifications are off.
+  Companions ignore the call; nothing shows if Car Companion's notifications are off.
 
 ## Packet fields and their gotchas
 
@@ -60,11 +62,11 @@ trusting any field from the version-2 or version-3 blocks. Bump `CURRENT_VERSION
 | `cabinTempCelsius` | `Indoor Temperature` (climate module) |
 | `cabinHumidityPercent` | `Indoor Relative Humidity` (climate module) |
 
-### Version 2 fields (EV Companion 0.18+, check `packetVersion >= 2`)
+### Version 2 fields (Car Companion 0.18+, check `packetVersion >= 2`)
 
 | Field | Source / meaning |
 |---|---|
-| `packetVersion` | `CURRENT_VERSION` (3 since 0.99). Reads as 0 from an older EV Companion |
+| `packetVersion` | `CURRENT_VERSION` (3 since 0.99). Reads as 0 from an older Car Companion |
 | `vehicleSpeedKph` | Car speed PID (role `speed`), converted to km/h from mph when the PID is in mph |
 | `odometerKm` | Car odometer (role `odometer`), converted to km - diff two packets for distance |
 | `packMaxTempCelsius` | Hottest HV module (`Battery Max Temperature`) - high = DC charging will throttle |
@@ -74,9 +76,9 @@ trusting any field from the version-2 or version-3 blocks. Bump `CURRENT_VERSION
 | `maxChargePowerKw` | BMS limit on power into the pack now (`Available Charge Power`): the charge-curve ceiling at this SOC/temperature; also caps regen |
 | `chargePort` | `CHARGE_PORT_UNKNOWN` (-1: preset has no plug PIDs - Ford, VW, generic), `NONE` (0), `AC` (1), `DC` (2). From `Normal`/`Rapid Charge Port` |
 | `cabinHeaterPowerKw` | PTC cabin heater draw (`PTC Cabin Heater Power`) - only the ID.4 preset has it so far |
-| `sensorValues` / `sensorUnits` | Bluetooth sensors the user added in EV Companion, keyed by value name (`BM6 Voltage`, `Ruuvi Pressure`, `BTHome Temperature`...), units alongside. Empty if none |
+| `sensorValues` / `sensorUnits` | Bluetooth sensors the user added in Car Companion, keyed by value name (`BM6 Voltage`, `Ruuvi Pressure`, `BTHome Temperature`...), units alongside. Empty if none |
 
-### Version 3 fields (EV Companion 0.99+, check `packetVersion >= 3`)
+### Version 3 fields (Car Companion 0.99+, check `packetVersion >= 3`)
 
 | Field | Meaning |
 |---|---|
@@ -103,13 +105,13 @@ trusting any field from the version-2 or version-3 blocks. Bump `CURRENT_VERSION
 ## Security and signing (open issue)
 
 The service requires the signature-level permission `<applicationId>.permission.READ_EV_TELEMETRY`,
-so the subscriber must be signed with the **same key** as the EV Companion build it binds to.
+so the subscriber must be signed with the **same key** as the Car Companion build it binds to.
 
-- Debug builds: debug EV Companion (`com.parkfour.evcompanion.debug`) with a debug subscriber
+- Debug builds: debug Car Companion (`com.parkfour.evcompanion.debug`) with a debug subscriber
   signed by the same debug keystore.
 - **Play builds: Play app signing gives every app its own key by default, so a Play-installed
   planner will NOT pass the check.** Fix before shipping, either by:
-  1. sharing EV Companion's app signing key when the planner's Play app is set up, or
+  1. sharing Car Companion's app signing key when the planner's Play app is set up, or
   2. (preferred) switching the permission to `signature|knownSigner` with
      `android:knownCerts` listing the planner's Play signing-key and debug-key SHA-256 digests
      (Android 12+).
@@ -151,7 +153,7 @@ class EvTelemetryClient(private val context: Context, private val onPacket: (EvT
         override fun onBindingDied(name: ComponentName) { disconnect(); connect() }
     }
 
-    /** False = EV Companion missing, signature mismatch, or <queries> missing. */
+    /** False = Car Companion missing, signature mismatch, or <queries> missing. */
     fun connect(): Boolean = context.bindService(
         Intent("$EV_PKG.action.BIND_EV_TELEMETRY").setPackage(EV_PKG), connection, Context.BIND_AUTO_CREATE,
     )
@@ -166,13 +168,13 @@ class EvTelemetryClient(private val context: Context, private val onPacket: (EvT
 
 ## Staying alive during a drive
 
-- **EV Companion** runs `ObdPollingService`, a `connectedDevice` foreground service, while
+- **Car Companion** runs `ObdPollingService`, a `connectedDevice` foreground service, while
   connected to the adapter. Android 12+ blocks starting a foreground service from the background,
-  so a bind alone can't start the OBD connection. **EV Companion must be opened and connected
+  so a bind alone can't start the OBD connection. **Car Companion must be opened and connected
   first** (car screen or phone); it auto-reconnects to the last adapter when opened.
 - **The planner** should run its own foreground service (type `location`, started while the
   planner is visible) and **bind from that service, not from an Activity or car Screen**. A bound
-  app gets at least its client's importance, so this also helps keep EV Companion alive.
+  app gets at least its client's importance, so this also helps keep Car Companion alive.
 - On aggressive OEMs (Samsung, Xiaomi, ...) send users to the "unrestricted battery" setting
   (`Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`; see dontkillmyapp.com). Pixels are
   fine with foreground services alone.
@@ -191,9 +193,9 @@ The packet already carries what's needed to measure "how much charge was added i
   charger's bill, especially on AC.
 - The counter has 0.1 kWh resolution: fine per session, too coarse per 3 s sample. Use
   `inputPowerKw` for the momentary rate.
-- **Limitation:** the planner only learns from sessions where it was bound and EV Companion was
-  polling. EV Companion does not store charge sessions.
-- **If missed sessions become a problem:** add session recording to EV Companion (start/end time,
+- **Limitation:** the planner only learns from sessions where it was bound and Car Companion was
+  polling. Car Companion does not store charge sessions.
+- **If missed sessions become a problem:** add session recording to Car Companion (start/end time,
   kWh added, SOC before/after, peak kW, pack temperature) and expose it with a new method
   appended to `IEvTelemetryService`, e.g. `List<ChargeSession> getChargeSessions(long sinceMs)`,
   plus a new parcelable. That's backward compatible. Deferred until it's needed in practice.
