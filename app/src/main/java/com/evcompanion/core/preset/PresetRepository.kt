@@ -91,7 +91,7 @@ class PresetRepository(private val context: Context) {
         // Default to the IONIQ 5 preset (falling back to whatever loaded first) rather than
         // requiring an explicit choice before anything works.
         if (loaded.isNotEmpty() && activePresetId.first() == null) {
-            val default = loaded.firstOrNull { it.id == "ioniq5_awd_77kwh" } ?: loaded.first()
+            val default = loaded.firstOrNull { it.id == DEFAULT_PRESET_ID } ?: loaded.first()
             setActivePreset(default.id)
         }
     }
@@ -115,7 +115,7 @@ class PresetRepository(private val context: Context) {
 
     /**
      * Downloads a Torque-compatible PID CSV from [urlString] over HTTP/HTTPS, validates that it
-     * contains usable PID definitions, imports and activates it.
+     * contains usable PID definitions and imports it.
      */
     suspend fun downloadPresetFromUrl(urlString: String, customName: String? = null): Result<Preset> = withContext(Dispatchers.IO) {
         runCatching {
@@ -141,10 +141,8 @@ class PresetRepository(private val context: Context) {
                 ?: "downloaded_preset"
             val id = importPreset(derivedName, csvText)
                 ?: throw IllegalArgumentException("Downloaded file contains no usable PID rows")
-            val preset = _presets.value.firstOrNull { it.id == id }
+            _presets.value.firstOrNull { it.id == id }
                 ?: throw IllegalStateException("Preset $id failed to load after import")
-            setActivePreset(id)
-            preset
         }
     }
 
@@ -168,6 +166,7 @@ class PresetRepository(private val context: Context) {
 
     companion object {
         private const val TAG = "PresetRepository"
+        const val DEFAULT_PRESET_ID = "ioniq5_awd_77kwh"
         private val ACTIVE_PRESET_KEY = stringPreferencesKey("active_preset_id")
     }
 }

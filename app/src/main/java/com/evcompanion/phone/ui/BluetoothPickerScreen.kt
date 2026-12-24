@@ -35,12 +35,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.evcompanion.core.adapters.AdapterKey
+import com.evcompanion.core.adapters.SavedAdapters
 import com.evcompanion.core.bluetooth.BondedDevice
 import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.sensors.SensorDrivers
 import com.evcompanion.core.sensors.SensorHub
 import com.evcompanion.core.sensors.SensorState
 import com.evcompanion.phone.viewmodel.MainViewModel
+import com.evcompanion.phone.viewmodel.SavedCar
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -49,9 +52,10 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
     val scannedDevices by viewModel.scannedBleDevices.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
-    val hasKnownAdapter by viewModel.hasKnownAdapter.collectAsState()
-    val targetAdapterAddress by viewModel.targetAdapterAddress.collectAsState()
-    val lastDeviceAddress by viewModel.lastDeviceAddress.collectAsState()
+    val savedCars by viewModel.savedCars.collectAsState()
+    val adapterKey by viewModel.adapterKey.collectAsState()
+    val presets by viewModel.presets.collectAsState()
+    val activePresetId by viewModel.activePresetId.collectAsState()
     val claimedSensors by viewModel.claimedSensors.collectAsState()
     val sensorStatus by viewModel.sensorStatus.collectAsState()
     val (sensorDevices, obdBleDevices) = scannedDevices.partition { d -> d.advert?.let(SensorDrivers::recognize) != null }
@@ -59,36 +63,44 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
     var sensorToForget by remember { mutableStateOf<com.evcompanion.core.sensors.ClaimedSensor?>(null) }
     // Open on arrival only when there's something to connect; open the subsection holding the last-used adapter.
     var connectOpen by rememberSaveable { mutableStateOf(connectionState !is ObdConnectionState.Connected) }
-    var yourAdaptersOpen by rememberSaveable { mutableStateOf(true) }
-    var findAdapterOpen by rememberSaveable { mutableStateOf(lastDeviceAddress == null && bondedDevices.isEmpty()) }
+    var newAdaptersOpen by rememberSaveable { mutableStateOf<Boolean?>(null) } // null: open only while nothing is saved
     var otherDevicesOpen by rememberSaveable { mutableStateOf(false) }
     var sensorsOpen by rememberSaveable { mutableStateOf(false) }
+    var newDevice by remember { mutableStateOf<BondedDevice?>(null) }
+    var carToEdit by remember { mutableStateOf<SavedCar?>(null) }
+    var carToForget by remember { mutableStateOf<SavedCar?>(null) }
+
+    val cars = savedCars.orEmpty()
+    val inSession = connectionState !is ObdConnectionState.Disconnected
+    val activeAddress = adapterKey?.takeIf { inSession }?.let(AdapterKey::address)
+    val activeAdapterName = activeAddress?.let { addr ->
+        cars.firstOrNull { it.key == adapterKey }?.name
+            ?: (bondedDevices + obdBleDevices).firstOrNull { it.address == addr }?.name
+            ?: addr
+    }
     val isConnecting = connectionState is ObdConnectionState.Connecting || connectionState is ObdConnectionState.Initializing
-    val activeAddress = targetAdapterAddress ?: lastDeviceAddress
-    val activeAdapterName = remember(activeAddress, bondedDevices, obdBleDevices) {
-        activeAddress?.let { addr ->
-            (bondedDevices + obdBleDevices).firstOrNull { it.address == addr }?.name ?: addr
-        }
+    fun carStatus(car: SavedCar): String? = when {
+        car.key != adapterKey -> null
+        connectionState is ObdConnectionState.Connected -> "Connected"
+        isConnecting -> "Connecting..."
+        connectionState is ObdConnectionState.Error -> "Not responding"
+        else -> null
     }
 
-        val sortedBonded = remember(bondedDevices, lastDeviceAddress) {
-            bondedDevices.sortedWith(
-                compareByDescending<BondedDevice> { it.address == lastDeviceAddress }
-                    .thenByDescending { it.isLikelyObd }
-                    .thenBy { it.isNonObdClass }
-                    .thenBy { it.name.lowercase() }
-            )
-        }
-        val primaryAdapters = sortedBonded.filter { !it.isNonObdClass || it.address == lastDeviceAddress }
-        val otherDevices = sortedBonded.filter { it.isNonObdClass && it.address != lastDeviceAddress }
+    val savedAddresses = cars.map { it.address }.toSet()
+    val sortedBonded = bondedDevices.filter { it.address !in savedAddresses }.sortedWith(
+        compareByDescending<BondedDevice> { it.isLikelyObd }.thenBy { it.name.lowercase() },
+    )
+    val (otherDevices, primaryAdapters) = sortedBonded.partition { it.isNonObdClass }
+    val showNewAdapters = newAdaptersOpen ?: (savedCars?.isEmpty() == true)
 
-    Scaffold(topBar = { TopAppBar(title = { ObdAdapterTitle(connectionState, hasKnownAdapter, activeAdapterName) }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { ObdAdapterTitle(connectionState, cars.isNotEmpty(), activeAdapterName) }) }) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
             item {
                 ConnectionStatusRow(
                     connectionState,
                     activeAdapterName,
-                    canRetry = activeAddress != null,
+                    canRetry = adapterKey != null,
                     onDisconnect = viewModel::disconnect,
                     onRetry = viewModel::retryConnect,
                 )
@@ -97,34 +109,52 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
             item { SectionHeader("Connect", expanded = connectOpen, onToggle = { connectOpen = !connectOpen }) }
             if (connectOpen) {
 
-                item { SubsectionHeader("Your adapters", expanded = yourAdaptersOpen, onToggle = { yourAdaptersOpen = !yourAdaptersOpen }) }
-                if (yourAdaptersOpen) {
+                if (cars.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Saved cars (${cars.size} of ${SavedAdapters.MAX})",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
+                    items(cars, key = { it.key }) { car ->
+                        SavedCarRow(
+                            car = car,
+                            status = carStatus(car),
+                            onConnect = { viewModel.connect(car.key) },
+                            onEdit = { carToEdit = car },
+                            onForget = { carToForget = car },
+                        )
+                    }
+                }
+
+                item { SubsectionHeader("Add an adapter", expanded = showNewAdapters, onToggle = { newAdaptersOpen = !showNewAdapters }) }
+                if (showNewAdapters) {
+                    item {
+                        Text(
+                            "Scan for nearby Bluetooth LE adapters, or pair a Classic adapter once in Android's Bluetooth settings and refresh.",
+                            modifier = Modifier.padding(horizontal = 32.dp),
+                        )
+                    }
+                    item { ScanButton(isScanning, viewModel::scanForBleDevices) }
                     item {
                         OutlinedButton(
                             onClick = viewModel::refreshBondedDevices,
-                            modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 32.dp),
                         ) { Text("Refresh paired adapters") }
                     }
-                    if (primaryAdapters.isEmpty()) {
-                        item {
-                            Text(
-                                "No paired OBD-II adapters found yet. Use \"Find a new adapter\" below or pair in Android Bluetooth settings.",
-                                modifier = Modifier.padding(horizontal = 32.dp),
-                            )
-                        }
+                    val found = (primaryAdapters + obdBleDevices.filter { it.address !in savedAddresses }).distinctBy { it.address }
+                    if (found.isEmpty()) {
+                        item { Text("No new adapters found yet.", modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp)) }
                     }
-                    items(primaryAdapters, key = { it.address }) { device: BondedDevice ->
-                        DeviceRow(
-                            device = device,
-                            isThisConnecting = isConnecting && device.address == activeAddress,
-                            isLastUsed = device.address == lastDeviceAddress,
-                            onConnect = viewModel::connect,
-                        )
+                    items(found, key = { it.address }) { device: BondedDevice ->
+                        DeviceRow(device, isThisConnecting = isConnecting && device.address == activeAddress, onConnect = { newDevice = device })
                     }
-                    if (otherDevices.isNotEmpty()) {
+                    val others = otherDevices.filter { d -> found.none { it.address == d.address } }
+                    if (others.isNotEmpty()) {
                         item {
                             SubsectionHeader(
-                                "Other paired devices (${otherDevices.size})",
+                                "Other paired devices (${others.size})",
                                 expanded = otherDevicesOpen,
                                 onToggle = { otherDevicesOpen = !otherDevicesOpen },
                             )
@@ -138,35 +168,15 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
                                     modifier = Modifier.padding(horizontal = 32.dp, vertical = 4.dp),
                                 )
                             }
-                            items(otherDevices, key = { it.address }) { device: BondedDevice ->
+                            items(others, key = { it.address }) { device: BondedDevice ->
                                 DeviceRow(
-                                    device = device,
+                                    device,
                                     isThisConnecting = isConnecting && device.address == activeAddress,
-                                    isLastUsed = false,
                                     quiet = true,
-                                    onConnect = viewModel::connect,
+                                    onConnect = { newDevice = device },
                                 )
                             }
                         }
-                    }
-                }
-
-                item { SubsectionHeader("Find a new adapter", expanded = findAdapterOpen, onToggle = { findAdapterOpen = !findAdapterOpen }) }
-                if (findAdapterOpen) {
-                    item {
-                        Text(
-                            "Scan for nearby adapters, or pair a Classic adapter once in Android's Bluetooth settings and tap Refresh above.",
-                            modifier = Modifier.padding(horizontal = 32.dp),
-                        )
-                    }
-                    item { ScanButton(isScanning, viewModel::scanForBleDevices) }
-                    items(obdBleDevices, key = { it.address }) { device: BondedDevice ->
-                        DeviceRow(
-                            device = device,
-                            isThisConnecting = isConnecting && device.address == activeAddress,
-                            isLastUsed = device.address == lastDeviceAddress,
-                            onConnect = viewModel::connect,
-                        )
                     }
                 }
             }
@@ -229,6 +239,48 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
                 }
             }
         }
+    }
+
+    newDevice?.let { device ->
+        NewAdapterDialog(
+            device = device,
+            presets = presets,
+            initialPresetId = activePresetId,
+            savedCars = cars,
+            onDismiss = { newDevice = null },
+            onConnect = { label, presetId, replacing ->
+                viewModel.connectNew(device.address, device.name.takeIf { it != device.address }, label, presetId, replacing)
+                newDevice = null
+            },
+        )
+    }
+
+    carToEdit?.let { car ->
+        EditCarDialog(
+            car = car,
+            activePresetName = presets.firstOrNull { it.id == activePresetId }?.displayName,
+            inUse = inSession && car.key == adapterKey,
+            onDismiss = { carToEdit = null },
+            onSave = { label, useCurrentSetup ->
+                viewModel.updateSavedCar(car.key, label, useCurrentSetup)
+                carToEdit = null
+            },
+        )
+    }
+
+    carToForget?.let { car ->
+        AlertDialog(
+            onDismissRequest = { carToForget = null },
+            title = { Text("Forget ${car.name}?") },
+            text = { Text("The app stops connecting to ${car.adapterName} by itself. The vehicle profile and dashboard imported for this car are removed with it.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.forgetSavedCar(car.key)
+                    carToForget = null
+                }) { Text("Forget") }
+            },
+            dismissButton = { TextButton(onClick = { carToForget = null }) { Text("Cancel") } },
+        )
     }
 
     sensorToForget?.let { claim ->
@@ -308,12 +360,10 @@ private fun ScanButton(isScanning: Boolean, onScan: () -> Unit, indent: Dp = 32.
 private fun DeviceRow(
     device: BondedDevice,
     isThisConnecting: Boolean,
-    isLastUsed: Boolean = false,
     quiet: Boolean = false,
     onConnect: (String) -> Unit,
 ) {
     val subtitle = buildList {
-        if (isLastUsed) add("Last used")
         if (device.isNonObdClass) add("Not an OBD-II device class")
         add(device.address)
     }.joinToString(" \u00B7 ")

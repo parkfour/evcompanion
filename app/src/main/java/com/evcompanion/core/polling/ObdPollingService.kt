@@ -45,7 +45,8 @@ class ObdPollingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CONNECT -> {
-                val address = intent.getStringExtra(EXTRA_DEVICE_ADDRESS) ?: return START_NOT_STICKY
+                val keys = intent.getStringArrayListExtra(EXTRA_ADAPTER_KEYS).orEmpty()
+                if (keys.isEmpty()) return START_NOT_STICKY
                 try {
                     startForegroundWithNotification()
                 } catch (e: SecurityException) {
@@ -53,19 +54,19 @@ class ObdPollingService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                container.pollingEngine.connectAsync(address)
+                container.pollingEngine.connectAsync(keys)
                 waitForCarJob?.cancel()
                 waitForCarJob = if (intent.getBooleanExtra(EXTRA_WAIT_FOR_CAR, false)) stopUnlessInCar() else null
                 // Automatic starts never get here while paused, so this one was asked for.
-                serviceScope.launch { container.lastObdDeviceRepository.setAutoConnectPaused(false) }
+                serviceScope.launch { container.adapterGarage.setPaused(false) }
                 // A replay feeds recorded sensor packets itself - live sensors would clash with them.
                 val sensorHub = container.sensorHub
-                if (address.startsWith(ReplayObdTransport.ADDRESS_PREFIX)) sensorHub.stop() else sensorHub.start()
+                if (keys.first().startsWith(ReplayObdTransport.ADDRESS_PREFIX)) sensorHub.stop() else sensorHub.start()
             }
             ACTION_DISCONNECT -> {
                 waitForCarJob?.cancel()
                 serviceScope.launch {
-                    container.lastObdDeviceRepository.setAutoConnectPaused(true)
+                    container.adapterGarage.setPaused(true)
                     shutDown()
                 }
             }
@@ -76,6 +77,7 @@ class ObdPollingService : Service() {
     private suspend fun shutDown() {
         notificationJob?.cancel()
         runCatching { container.pollingEngine.disconnect() }
+        container.adapterGarage.sessionEnded()
         container.sensorHub.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -139,7 +141,7 @@ class ObdPollingService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val ACTION_CONNECT = "com.evcompanion.action.CONNECT"
         private const val ACTION_DISCONNECT = "com.evcompanion.action.DISCONNECT"
-        private const val EXTRA_DEVICE_ADDRESS = "device_address"
+        private const val EXTRA_ADAPTER_KEYS = "adapter_keys"
         private const val EXTRA_WAIT_FOR_CAR = "wait_for_car"
         private const val WAIT_FOR_CAR_MILLIS = 2 * 60_000L
 
@@ -161,15 +163,15 @@ class ObdPollingService : Service() {
             }
         }
 
-        /** [waitForCar]: stop again after a couple of minutes unless Android Auto or the adapter turns up. */
-        fun start(context: Context, deviceAddress: String, waitForCar: Boolean = false) {
+        /** [adapterKeys]: tried in turn, see [PollingEngine.connectAsync]. [waitForCar]: stop again after a couple of minutes unless Android Auto or the adapter turns up. */
+        fun start(context: Context, adapterKeys: List<String>, waitForCar: Boolean = false) {
             if (!hasBluetoothPermission(context)) {
                 DebugFileLogger.w(TAG, "Cannot start ObdPollingService: BLUETOOTH_CONNECT permission not granted yet")
                 return
             }
             val intent = Intent(context, ObdPollingService::class.java)
                 .setAction(ACTION_CONNECT)
-                .putExtra(EXTRA_DEVICE_ADDRESS, deviceAddress)
+                .putStringArrayListExtra(EXTRA_ADAPTER_KEYS, ArrayList(adapterKeys))
                 .putExtra(EXTRA_WAIT_FOR_CAR, waitForCar)
             // The process can now be started by a background bind (EvTelemetryBroadcastService),
             // where Android 12+ refuses foreground-service starts - log instead of crashing.

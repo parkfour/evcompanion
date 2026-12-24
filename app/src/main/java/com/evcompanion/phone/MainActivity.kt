@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
             updateLastKnownLocation()
             startListening()
         }
-        container.reconnectLastDeviceIfPermitted()
+        container.reconnectIfPermitted()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
         }.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
-        if (savedInstanceState == null) (application as App).container.reconnectLastDeviceIfPermitted()
+        if (savedInstanceState == null) (application as App).container.reconnectIfPermitted()
         if (needed.isNotEmpty()) requestPermissions.launch(needed.toTypedArray())
 
         setContent {

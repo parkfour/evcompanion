@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.IntentCompat
 import com.evcompanion.App
+import com.evcompanion.core.obd.ObdConnectionState
 
 /**
  * A Bluetooth link came up. In the manifest, so it also works after a reboot, an app update or
@@ -19,10 +20,11 @@ class CarBluetoothReceiver : BroadcastReceiver() {
         if (intent.action != BluetoothDevice.ACTION_ACL_CONNECTED) return
         val container = (context.applicationContext as App).container
         // Already running but gave up after the last drive: any link is reason enough to look again.
-        container.pollingEngine.retryIfGaveUp()
-
-        if (!isCarClass(deviceClass(intent)) || container.pollingEngine.isConnecting) return
-        val starting = container.reconnectLastDeviceIfPermitted(waitForCar = true) ?: return
+        val engine = container.pollingEngine
+        if (engine.isConnecting) return
+        val gaveUp = engine.connectionState.value is ObdConnectionState.Error
+        if (!gaveUp && !isCarClass(deviceClass(intent))) return
+        val starting = container.reconnectIfPermitted(waitForCar = !gaveUp) ?: return
         val pending = goAsync()
         starting.invokeOnCompletion { pending.finish() }
     }

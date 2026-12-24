@@ -35,7 +35,7 @@ class PollingEngineTest {
     }
 
     private class TestTransportFactory(private val transport: ObdTransport) : ObdTransportFactory(null) {
-        override fun create(deviceAddress: String): ObdTransport = transport
+        override fun create(key: String): ObdTransport = transport
     }
 
     @Test
@@ -366,6 +366,81 @@ class PollingEngineTest {
         val asked = transport.sentCommands.count { it == "015C" }
         assertTrue("asked $asked times", asked in 5..10)
         assertTrue(transport.sentCommands.contains("ATSP0"))
+        engine.disconnect()
+    }
+
+    /** Hands out a transport per adapter key; keys without one are out of range. */
+    private class GarageFactory(private val byKey: Map<String, FakeObdTransport>) : ObdTransportFactory(null) {
+        val tried = mutableListOf<String>()
+        override fun create(key: String): ObdTransport {
+            tried += key
+            return byKey[key] ?: DeadTransport()
+        }
+    }
+
+    @Test
+    fun `tries saved adapters in order until one car answers, setting up each car first`() = runTest {
+        val gas = Preset("gas", "Gas", listOf(PidRow("Engine RPM", "RPM", "010C", null, Formula.parse("((a<8)+b)/4"), 0.0, 8000.0, "rpm")))
+        val van = FakeObdTransport().apply { respondTo("010C", "41 0C 0B B8") }
+        val asleep = FakeObdTransport() // in range, but its car says nothing
+        val factory = GarageFactory(mapOf("EV2|BLE" to asleep, "VAN|CLASSIC" to van))
+        val connected = mutableListOf<String>()
+        lateinit var engine: PollingEngine
+        engine = PollingEngine(
+            factory, backgroundScope, timeProvider = { testScheduler.currentTime },
+            onConnecting = { key ->
+                val ice = key.startsWith("VAN")
+                engine.setVehicleProfile(VehicleProfile(powertrain = if (ice) VehicleProfile.Powertrain.ICE else VehicleProfile.Powertrain.EV))
+                engine.setActivePreset(if (ice) gas else testPreset())
+            },
+            onConnected = { connected += it },
+        )
+        engine.connectAsync(listOf("EV1|BLE", "EV2|BLE", "VAN|CLASSIC"))
+        advanceTimeBy(30_000)
+
+        assertEquals(listOf("EV1|BLE", "EV2|BLE", "VAN|CLASSIC"), factory.tried)
+        assertEquals(listOf("VAN|CLASSIC"), connected)
+        assertEquals("VAN|CLASSIC", engine.adapterKey.value)
+        assertEquals("VAN", van.connectedAddress)
+        assertTrue("ATSP6" in asleep.sentCommands && "ATSP0" in van.sentCommands)
+        assertEquals(750.0, engine.values.value["Engine RPM"]!!.value, 0.001)
+        engine.disconnect()
+    }
+
+    private class HangingTransport : ObdTransport by FakeObdTransport() {
+        override suspend fun connect(deviceAddress: String) = kotlinx.coroutines.awaitCancellation()
+    }
+
+    @Test
+    fun `an adapter that never finishes connecting only holds up the next one briefly`() = runTest {
+        val good = FakeObdTransport().apply { respondTo("220101", "62 01 01 01 F4") }
+        val factory = object : ObdTransportFactory(null) {
+            override fun create(key: String): ObdTransport = if (key == "A") HangingTransport() else good
+        }
+        val engine = PollingEngine(factory, backgroundScope, timeProvider = { testScheduler.currentTime })
+        engine.setActivePreset(testPreset())
+        engine.connectAsync(listOf("A", "B"))
+        advanceTimeBy(15_000)
+        assertEquals("B", engine.adapterKey.value)
+        assertEquals(ObdConnectionState.Connected, engine.connectionState.value)
+        engine.disconnect()
+    }
+
+    @Test
+    fun `a link lost mid-drive is retried on the same adapter before the others`() = runTest {
+        val ev = FakeObdTransport().apply { respondTo("220101", "62 01 01 01 F4") }
+        val factory = GarageFactory(mapOf("EV|BLE" to ev))
+        val engine = PollingEngine(factory, backgroundScope, timeProvider = { testScheduler.currentTime })
+        engine.carConnected = true
+        engine.setActivePreset(testPreset())
+        engine.subscribeNames(setOf("Battery Power"))
+        engine.connectAsync(listOf("EV|BLE", "VAN|CLASSIC"))
+        advanceTimeBy(5_000)
+        factory.tried.clear()
+
+        ev.respondTo("220101", "NO DATA")
+        advanceTimeBy(80_000)
+        assertEquals(List(5) { "EV|BLE" } + "VAN|CLASSIC", factory.tried.take(6))
         engine.disconnect()
     }
 }

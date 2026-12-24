@@ -2,8 +2,13 @@ package com.evcompanion
 
 import android.content.Context
 import androidx.car.app.connection.CarConnection
+import com.evcompanion.core.adapters.AdapterDataStore
+import com.evcompanion.core.adapters.AdapterGarage
+import com.evcompanion.core.adapters.AdapterKey
+import com.evcompanion.core.adapters.CarSetup
+import com.evcompanion.core.adapters.CarSetupSwitch
+import com.evcompanion.core.adapters.NewAdapter
 import com.evcompanion.core.bluetooth.BluetoothDeviceRepository
-import com.evcompanion.core.bluetooth.LastObdDeviceRepository
 import com.evcompanion.core.debug.DebugFileLogger
 import com.evcompanion.core.dashboard.DashboardConfigRepository
 import com.evcompanion.core.location.VehicleLocationProvider
@@ -25,10 +30,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Small hand-rolled DI container - no framework needed for a project this size. */
 class AppContainer(private val context: Context) {
@@ -37,17 +46,19 @@ class AppContainer(private val context: Context) {
 
     val presetRepository = PresetRepository(context)
     val bluetoothDeviceRepository = BluetoothDeviceRepository(context)
-    val lastObdDeviceRepository = LastObdDeviceRepository(context)
     val dashboardLayoutConfig = DashboardLayoutConfig(context)
     val dashboardConfigRepository = DashboardConfigRepository(context)
     val vehicleProfileRepository = VehicleProfileRepository(context)
     val vehicleLocationProvider = VehicleLocationProvider(context)
     val evChargerRepository = EvChargerRepository(context, vehicleLocationProvider, appScope)
+    // The lambda defers the sensorHub lookup to replay time - it's declared after the engine.
+    private val transportFactory = ObdTransportFactory(context, vehicleLocationProvider, replaySensorSink = { sensorHub })
+    val adapterGarage = AdapterGarage(AdapterDataStore(context), SetupSwitch(), transportFactory::transportOf)
     val pollingEngine: PollingEngine = PollingEngine(
-        // The lambda defers the sensorHub lookup to replay time - it's declared after the engine.
-        transportFactory = ObdTransportFactory(context, vehicleLocationProvider, replaySensorSink = { sensorHub }),
+        transportFactory = transportFactory,
         scope = appScope,
-        lastDeviceRepository = lastObdDeviceRepository,
+        onConnecting = adapterGarage::connecting,
+        onConnected = adapterGarage::connected,
     )
     val sensorRepository = SensorRepository(context)
     val sensorHub: SensorHub = SensorHub(context, sensorRepository, pollingEngine::setExternalValues, appScope)
@@ -55,11 +66,60 @@ class AppContainer(private val context: Context) {
         com.evcompanion.core.route.RoutePlannerRepository(context, pollingEngine, appScope)
     internal val chargeHoldStore = ChargeHoldStore(context)
 
+    /** Bumped when a profile or dashboard file changed underneath an unchanged preset id. */
+    private val setupVersion = MutableStateFlow(0)
+    /** (preset id, [setupVersion]) the polling engine is working from. */
+    private val setupInUse = MutableStateFlow<Pair<String, Int>?>(null)
+
+    /** The active preset plus the imported files, read and replaced as one - see [AdapterGarage]. */
+    private inner class SetupSwitch : CarSetupSwitch {
+        override suspend fun current(): CarSetup {
+            val id = presetRepository.activePresetId.first() ?: PresetRepository.DEFAULT_PRESET_ID
+            val profileJson = vehicleProfileRepository.importedText(id)
+            return CarSetup(id, profileJson, dashboardConfigRepository.overrideText(vehicleProfileRepository.load(id).isIce))
+        }
+
+        override suspend fun apply(setup: CarSetup) {
+            if (presetRepository.presets.value.isEmpty()) presetRepository.reload()
+            if (presetRepository.presets.value.none { it.id == setup.presetId }) {
+                DebugFileLogger.w(TAG, "Preset '${setup.presetId}' is gone - staying on the current one")
+                return
+            }
+            vehicleProfileRepository.setImported(setup.presetId, setup.profileJson)
+            dashboardConfigRepository.setOverrideText(vehicleProfileRepository.load(setup).isIce, setup.dashboardJson)
+            presetRepository.setActivePreset(setup.presetId)
+            val version = setupVersion.updateAndGet { it + 1 }
+            withTimeoutOrNull(SETUP_TIMEOUT_MILLIS) {
+                setupInUse.first { it != null && it.first == setup.presetId && it.second >= version }
+            } ?: DebugFileLogger.w(TAG, "Setup for '${setup.presetId}' not in use after ${SETUP_TIMEOUT_MILLIS}ms")
+        }
+    }
+
+    /** Re-reads the active preset's profile and dashboard files and saves the change to the connected adapter. */
+    suspend fun setupFilesChanged() {
+        setupVersion.update { it + 1 }
+        adapterGarage.setupChanged()
+    }
+
+    /** What the user picks in a preset list, on the phone or in the car. */
+    suspend fun selectPreset(id: String) {
+        presetRepository.setActivePreset(id)
+        adapterGarage.setupChanged()
+    }
+
+    /** Connects to an adapter for the first time, for a car using [presetId]. */
+    suspend fun connectNew(address: String, bluetoothName: String?, label: String?, presetId: String) {
+        val transport = transportFactory.transportOf(address)
+        adapterGarage.prepareNew(NewAdapter(address, transport, bluetoothName, label, presetId))
+        ObdPollingService.start(context, listOf(AdapterKey.of(address, transport)))
+    }
+
     init {
         // Loaded here (not lazily from a ViewModel, unlike presetRepository) since the car-side
         // DashboardScreen depends on it directly and may be the very first screen shown - it
         // can't rely on the phone UI having opened first.
         appScope.launch { dashboardConfigRepository.reload() }
+        appScope.launch { adapterGarage.migrate() }
 
         // Single source of truth: whichever Preset object matches the repository's active id,
         // merged with the active dashboard config's own customPids (see DashboardConfigRepository's
@@ -67,22 +127,24 @@ class AppContainer(private val context: Context) {
         // only ever needs to call presetRepository.setActivePreset(id) or import a dashboard
         // config; neither has to remember to push the resolved Preset into the polling engine
         // itself.
+        //
+        // The vehicle profile follows the preset, and says whether the EV or the combustion
+        // dashboard applies - so profile, then dashboard, then preset.
         appScope.launch {
-            combine(
-                presetRepository.presets,
-                presetRepository.activePresetId,
-                dashboardConfigRepository.activeConfig,
-            ) { presets, id, dashboardConfig ->
-                val base = presets.firstOrNull { it.id == id } ?: return@combine null
-                val customRows = dashboardConfig?.customPids.orEmpty().map { it.toPidRow() }
-                if (customRows.isEmpty()) base else Preset(base.id, base.displayName, base.rows + customRows)
-            }.filterNotNull().collect { pollingEngine.setActivePreset(it) }
-        }
-
-        // The vehicle profile follows the active preset - see VehicleProfileRepository.
-        appScope.launch {
-            presetRepository.activePresetId.collect { id ->
-                pollingEngine.setVehicleProfile(vehicleProfileRepository.load(id))
+            combine(presetRepository.presets, presetRepository.activePresetId, setupVersion) { presets, id, version ->
+                presets.firstOrNull { it.id == id } to version
+            }.collectLatest { (base, version) ->
+                if (base == null) return@collectLatest
+                val profile = vehicleProfileRepository.load(base.id)
+                dashboardConfigRepository.use(ice = profile.isIce)
+                pollingEngine.setVehicleProfile(profile)
+                dashboardConfigRepository.activeConfig.collect { dashboardConfig ->
+                    val customRows = dashboardConfig?.customPids.orEmpty().map { it.toPidRow() }
+                    pollingEngine.setActivePreset(
+                        if (customRows.isEmpty()) base else Preset(base.id, base.displayName, base.rows + customRows),
+                    )
+                    setupInUse.value = base.id to version
+                }
             }
         }
 
@@ -93,7 +155,7 @@ class AppContainer(private val context: Context) {
             val inCar = type != CarConnection.CONNECTION_TYPE_NOT_CONNECTED
             if (inCar != pollingEngine.carConnected) DebugFileLogger.i("CarConnection", "Android Auto connected=$inCar")
             pollingEngine.carConnected = inCar
-            if (inCar && !pollingEngine.isConnecting) reconnectLastDeviceIfPermitted()
+            if (inCar && !pollingEngine.isConnecting) reconnectIfPermitted()
         }
 
         // Keep the held charge current even with no telemetry subscriber: a drive taken with the
@@ -107,22 +169,27 @@ class AppContainer(private val context: Context) {
     }
 
     /**
-     * Reconnects to whatever adapter last actually worked, so the driver doesn't have to re-pick
-     * it every drive. Not if they disconnected it themselves. [waitForCar]: only a guess that
+     * Reconnects to whichever saved adapter is here, most recently used first, so the driver
+     * doesn't have to re-pick it every drive. Not if they disconnected it themselves. [waitForCar]: only a guess that
      * we're in the car - see [ObdPollingService.start].
      */
-    fun reconnectLastDeviceIfPermitted(waitForCar: Boolean = false): Job? {
+    fun reconnectIfPermitted(waitForCar: Boolean = false): Job? {
         if (!ObdPollingService.hasBluetoothPermission(context)) return null
         // Error = the last attempt gave up (adapter asleep after the previous drive): try again.
         val state = pollingEngine.connectionState.value
         if (state !is ObdConnectionState.Disconnected && state !is ObdConnectionState.Error) return null
         return appScope.launch {
-            lastObdDeviceRepository.autoConnectAddress.first()?.let { address ->
-                ObdPollingService.start(context, address, waitForCar)
-                // Started in the background, no screen has loaded these - and without a preset
-                // there is nothing to ask the car for.
-                if (presetRepository.presets.value.isEmpty()) presetRepository.reload()
-            }
+            val keys = adapterGarage.reconnectKeys()
+            if (keys.isEmpty()) return@launch
+            ObdPollingService.start(context, keys, waitForCar)
+            // Started in the background, no screen has loaded these - and without a preset
+            // there is nothing to ask the car for.
+            if (presetRepository.presets.value.isEmpty()) presetRepository.reload()
         }
+    }
+
+    private companion object {
+        const val TAG = "AppContainer"
+        const val SETUP_TIMEOUT_MILLIS = 5_000L
     }
 }

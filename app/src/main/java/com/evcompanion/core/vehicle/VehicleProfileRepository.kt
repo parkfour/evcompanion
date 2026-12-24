@@ -2,6 +2,7 @@ package com.evcompanion.core.vehicle
 
 import android.content.Context
 import android.util.Log
+import com.evcompanion.core.adapters.CarSetup
 import java.io.File
 
 /**
@@ -13,8 +14,16 @@ import java.io.File
 class VehicleProfileRepository(private val context: Context) {
 
     fun load(presetId: String?): VehicleProfile {
-        val id = presetId?.removePrefix("user_")
-        val text = id?.let { readUser(it) ?: readAsset("vehicles/$it.json") } ?: readAsset(DEFAULT_ASSET)
+        val text = presetId?.let(::importedText) ?: return loadBundled(presetId)
+        return parse(presetId, text)
+    }
+
+    private fun loadBundled(presetId: String?): VehicleProfile {
+        val text = presetId?.let { readAsset("vehicles/${it.removePrefix("user_")}.json") } ?: readAsset(DEFAULT_ASSET)
+        return parse(presetId, text)
+    }
+
+    private fun parse(presetId: String?, text: String?): VehicleProfile {
         val result = text?.let { VehicleProfileParser.parse(it) }
         result?.warnings?.forEach { Log.w(TAG, "Profile for '$presetId': $it") }
         return result?.profile ?: VehicleProfile()
@@ -31,6 +40,18 @@ class VehicleProfileRepository(private val context: Context) {
         }
         return result.warnings
     }
+
+    /** The imported profile's JSON for [presetId], or null when the bundled one is in use. */
+    fun importedText(presetId: String): String? = readUser(presetId.removePrefix("user_"))
+
+    /** Makes [jsonText] the imported profile for [presetId]; null goes back to the bundled one. */
+    fun setImported(presetId: String, jsonText: String?) {
+        if (jsonText == null) clear(presetId) else import(presetId, jsonText)
+    }
+
+    /** The profile an adapter bound to [setup] runs on, whether or not it's the one in use now. */
+    fun load(setup: CarSetup): VehicleProfile =
+        setup.profileJson?.let { VehicleProfileParser.parse(it).profile } ?: loadBundled(setup.presetId)
 
     /** Drops an imported profile for [presetId], reverting to the bundled one. */
     fun clear(presetId: String?) {

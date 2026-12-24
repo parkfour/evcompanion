@@ -23,13 +23,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -55,9 +52,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.evcompanion.core.debug.DebugFileLogger
-import com.evcompanion.core.preset.Preset
 import com.evcompanion.core.preset.TileCompatibilityStatus
+import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.phone.viewmodel.MainViewModel
+import com.evcompanion.phone.viewmodel.SavedCar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,6 +64,9 @@ import kotlinx.coroutines.withContext
 @Composable
 fun PresetPickerScreen(viewModel: MainViewModel) {
     val presets by viewModel.presets.collectAsState()
+    val connectionState by viewModel.connectionState.collectAsState()
+    val savedCars by viewModel.savedCars.collectAsState()
+    val adapterKey by viewModel.adapterKey.collectAsState()
     val activeId by viewModel.activePresetId.collectAsState()
     val compatibilityReport by viewModel.compatibilityReport.collectAsState()
     val isDownloading by viewModel.isDownloadingPreset.collectAsState()
@@ -89,7 +90,6 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
     val scope = rememberCoroutineScope()
     var showFeedbackDialog by remember { mutableStateOf(false) }
 
-    var dropdownExpanded by remember { mutableStateOf(false) }
     var showUrlDialog by remember { mutableStateOf(false) }
     var downloadUrl by remember { mutableStateOf("") }
     var downloadCustomName by remember { mutableStateOf("") }
@@ -266,85 +266,28 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                         style = MaterialTheme.typography.titleMedium,
                     )
 
-                    ExposedDropdownMenuBox(
-                        expanded = dropdownExpanded,
-                        onExpandedChange = { dropdownExpanded = it },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        OutlinedTextField(
-                            value = activePreset?.displayName ?: "Select vehicle preset...",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Active Vehicle Profile") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
-                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                    PresetDropdown(
+                        label = "Active vehicle preset",
+                        presets = presets,
+                        selectedId = activeId,
+                        onSelect = viewModel::selectPreset,
+                    ) { close ->
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "🌐 Enter URL of PID file...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            onClick = {
+                                close()
+                                showUrlDialog = true
+                            },
                         )
-                        ExposedDropdownMenu(
-                            expanded = dropdownExpanded,
-                            onDismissRequest = { dropdownExpanded = false },
-                        ) {
-                            val renderPresetItem: @Composable (Preset) -> Unit = { preset ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(preset.displayName, style = MaterialTheme.typography.bodyMedium)
-                                            Text(
-                                                "${preset.rows.size} PIDs · ${preset.queryGroups.size} queries/cycle",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.selectPreset(preset)
-                                        dropdownExpanded = false
-                                    },
-                                    trailingIcon = if (preset.id == activeId) {
-                                        { Text("✓", color = MaterialTheme.colorScheme.primary) }
-                                    } else null,
-                                )
-                            }
-
-                            val grouped = PRESET_GROUPS.map { (title, ids) -> title to presets.filter { it.id in ids } }
-                            val groupedIds = PRESET_GROUPS.flatMap { it.second }.toSet()
-                            val userPresets = presets.filter { it.id !in groupedIds }
-
-                            grouped.filter { it.second.isNotEmpty() }.forEachIndexed { i, (title, group) ->
-                                if (i > 0) HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
-                                    onClick = {},
-                                    enabled = false,
-                                )
-                                group.forEach { renderPresetItem(it) }
-                            }
-
-                            if (userPresets.isNotEmpty()) {
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Imported Presets", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
-                                    onClick = {},
-                                    enabled = false,
-                                )
-                                userPresets.forEach { renderPresetItem(it) }
-                            }
-
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "🌐 Enter URL of PID file...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                },
-                                onClick = {
-                                    dropdownExpanded = false
-                                    showUrlDialog = true
-                                },
-                            )
-                        }
                     }
+                    SetupTargetNote(connectionState, savedCars, adapterKey)
 
                     // Dynamic Compatibility & Sensor Report Card
                     compatibilityReport?.let { report ->
@@ -909,17 +852,18 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
     }
 }
 
-/** Picker sections: heading -> bundled preset ids, in display order. Anything else is "Imported". */
-private val PRESET_GROUPS = listOf(
-    "US E-GMP Platform (800V)" to listOf(
-        "ioniq5_awd_77kwh", "ioniq5_rwd_77kwh", "ioniq6_awd_77kwh", "kia_ev6_awd_77kwh", "kia_ev9_awd_99kwh", "genesis_gv60_awd",
-    ),
-    "Hyundai / Kia 400V (FWD)" to listOf(
-        "hyundai_kona_ev_64kwh", "hyundai_kona_ev_2024_65kwh", "kia_niro_ev_64kwh", "kia_soul_ev_64kwh",
-    ),
-    "Ford (Mustang Mach-E / Lightning)" to listOf("ford_mustang_mache", "ford_f150_lightning"),
-    "Chevrolet" to listOf("chevy_bolt_ev_65kwh", "chevy_equinox_ev_85kwh"),
-    "Volkswagen / Porsche" to listOf("vw_id4_82kwh", "porsche_taycan_93kwh"),
-    "Polestar / BMW (special adapters)" to listOf("polestar_2_78kwh", "bmw_i4_84kwh"),
-    "Standard SAE / Generic" to listOf("generic_ev"),
-)
+/** Which saved car, if any, the choices on this screen are being saved to. */
+@Composable
+private fun SetupTargetNote(state: ObdConnectionState, savedCars: List<SavedCar>?, adapterKey: String?) {
+    if (savedCars.isNullOrEmpty()) return
+    val car = savedCars.firstOrNull { it.key == adapterKey }?.takeIf { state !is ObdConnectionState.Disconnected }
+    Text(
+        if (car != null) {
+            "Changes here are saved to ${car.name}."
+        } else {
+            "No car connected: saved cars keep their own setup. To give one the setup chosen here, tap Edit on it in the Connect tab."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}

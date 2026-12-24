@@ -1,6 +1,6 @@
 package com.evcompanion.core.polling
 
-import com.evcompanion.core.bluetooth.LastObdDeviceRepository
+import com.evcompanion.core.adapters.AdapterKey
 import com.evcompanion.core.debug.DebugFileLogger
 import com.evcompanion.core.efficiency.TripEfficiencyTracker
 import com.evcompanion.core.obd.Elm327Driver
@@ -53,7 +53,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 class PollingEngine(
     private val transportFactory: ObdTransportFactory,
     private val scope: CoroutineScope,
-    private val lastDeviceRepository: LastObdDeviceRepository? = null,
+    /** Called before each try at an adapter / once one delivers data - see AdapterGarage. */
+    private val onConnecting: suspend (String) -> Unit = {},
+    private val onConnected: suspend (String) -> Unit = {},
     private val pollIntervalMillis: Long = FAST_POLL_INTERVAL_MILLIS,
     private val timeProvider: () -> Long = { System.currentTimeMillis() },
 ) {
@@ -106,8 +108,15 @@ class PollingEngine(
     val vehicleProfile: StateFlow<VehicleProfile> = _vehicleProfile.asStateFlow()
 
     fun setVehicleProfile(profile: VehicleProfile) {
+        val otherPowertrain = _vehicleProfile.value.powertrain != profile.powertrain
         _vehicleProfile.value = profile
         driver?.let(::applyEcuLinks)
+        if (otherPowertrain) {
+            resetCarState()
+            // The adapter was set up for the other kind of car (protocol, addressing): start over.
+            val key = _adapterKey.value
+            if (key != null && driver != null && connectJob?.isActive != true) connectAsync(key)
+        }
     }
 
     /** Hands the driver the profile's per-ECU addressing quirks (receive filters, flow control). */
@@ -129,7 +138,11 @@ class PollingEngine(
     private val lastKnownRaw = mutableMapOf<String, Double>()
     private var pollJob: Job? = null
     private var connectJob: Job? = null
-    private var lastDeviceAddress: String? = null
+    private var candidateKeys: List<String> = emptyList()
+
+    private val _adapterKey = MutableStateFlow<String?>(null)
+    /** The adapter connected to, or being tried. */
+    val adapterKey: StateFlow<String?> = _adapterKey.asStateFlow()
 
     /** Android Auto is connected: [connect] then keeps trying instead of giving up - set by AppContainer. */
     @Volatile
@@ -242,71 +255,119 @@ class PollingEngine(
         }
     }
 
-    fun connectAsync(deviceAddress: String) {
+    /**
+     * Connects to the first of [keys] (see AdapterKey; plain addresses work too) that delivers
+     * data, trying them in turn. [firstOneFirst]: the first is where we just lost the link, so it
+     * gets several tries of its own before the others.
+     */
+    fun connectAsync(keys: List<String>, firstOneFirst: Boolean = false) {
+        if (keys.isEmpty()) return
         val previous = connectJob
         connectJob = scope.launch {
             previous?.cancelAndJoin()
-            connect(deviceAddress)
+            connect(keys, firstOneFirst)
         }
     }
 
-    suspend fun connect(deviceAddress: String) {
+    fun connectAsync(key: String) = connectAsync(listOf(key))
+
+    suspend fun connect(key: String) = connect(listOf(key))
+
+    private suspend fun connect(keys: List<String>, firstOneFirst: Boolean = false) {
         if (!connectionLock.tryLock()) {
-            DebugFileLogger.w(TAG, "connect($deviceAddress) ignored - a connection attempt is already in progress")
+            DebugFileLogger.w(TAG, "connect($keys) ignored - a connection attempt is already in progress")
             return
         }
         try {
-            lastDeviceAddress = deviceAddress
+            candidateKeys = keys
             setObdValues(emptyMap())
-            val isReplay = deviceAddress.startsWith(com.evcompanion.core.obd.ReplayObdTransport.ADDRESS_PREFIX)
+            val isReplay = keys.first().startsWith(com.evcompanion.core.obd.ReplayObdTransport.ADDRESS_PREFIX)
+            // Tries at the first one before taking turns, then at least one round for everybody.
+            val headStart = if (firstOneFirst) MAX_CONNECT_ATTEMPTS - 1 else 0
+            val maxAttempts = if (firstOneFirst) headStart + keys.size else maxOf(MAX_CONNECT_ATTEMPTS, 2 * keys.size)
             var attempt = 0
-            while (attempt < MAX_CONNECT_ATTEMPTS || (carConnected && !isReplay)) {
-                if (attempt >= MAX_CONNECT_ATTEMPTS) {
+            while (attempt < maxAttempts || (carConnected && !isReplay)) {
+                if (attempt >= maxAttempts && (attempt - maxAttempts) % keys.size == 0) {
                     // In the car, so the adapter may just be slow to wake - but pace it, in case
                     // this car has no adapter at all.
                     releaseTransport("Adapter not responding - still trying")
                     delay(IN_CAR_RETRY_MILLIS)
                     if (!carConnected) break
                 }
+                val key = keys[(attempt - headStart).coerceAtLeast(0) % keys.size]
                 attempt++
                 try {
-                    transport?.disconnect()
-                    val newTransport = transportFactory.create(deviceAddress)
-                    transport = newTransport
-                    driver = Elm327Driver(newTransport).also(::applyEcuLinks)
-
-                    connectionForwardingJob?.cancel()
-                    connectionForwardingJob = scope.launch {
-                        newTransport.connectionState.collect { _connectionState.value = it }
-                    }
-
-                    newTransport.connect(deviceAddress)
-                    driver?.initialize()
-                    ensurePolling()
-
-                    checkingData = true
-                    val gotData = try {
-                        withTimeoutOrNull(DATA_TIMEOUT_MILLIS) { _obdValues.first { it.isNotEmpty() } } != null
-                    } finally {
-                        checkingData = false
-                    }
-                    if (gotData) {
-                        // A replay isn't a real adapter - don't auto-"reconnect" to it next launch.
-                        if (!isReplay) lastDeviceRepository?.save(deviceAddress)
+                    if (tryConnect(key, bounded = keys.size > 1)) {
+                        if (!isReplay) onConnected(key)
                         return
                     }
-                    DebugFileLogger.w(TAG, "connect($deviceAddress): no data within ${DATA_TIMEOUT_MILLIS}ms (attempt $attempt/$MAX_CONNECT_ATTEMPTS) - retrying")
+                    DebugFileLogger.w(TAG, "connect($key): no data within ${DATA_TIMEOUT_MILLIS}ms (attempt $attempt/$maxAttempts) - retrying")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    DebugFileLogger.w(TAG, "connect($deviceAddress) attempt $attempt/$MAX_CONNECT_ATTEMPTS failed: ${e.message}")
+                    DebugFileLogger.w(TAG, "connect($key) attempt $attempt/$maxAttempts failed: ${e.message}")
                 }
             }
             releaseTransport("No data after $attempt attempts")
-            DebugFileLogger.e(TAG, "connect($deviceAddress): giving up after $attempt attempts with no data")
+            DebugFileLogger.e(TAG, "connect($keys): giving up after $attempt attempts with no data")
         } finally {
             connectionLock.unlock()
         }
+    }
+
+    /** One try at one adapter; true once its car answers. [bounded]: others are waiting for their turn. */
+    private suspend fun tryConnect(key: String, bounded: Boolean): Boolean {
+        connectionForwardingJob?.cancel()
+        transport?.disconnect()
+        transport = null
+        driver = null
+        _connectionState.value = ObdConnectionState.Connecting
+        if (_adapterKey.value != key) startCar(key)
+        // Puts this adapter's preset, profile and dashboard in place - before anything is asked.
+        onConnecting(key)
+
+        val newTransport = transportFactory.create(key)
+        transport = newTransport
+        val newDriver = Elm327Driver(newTransport).also(::applyEcuLinks)
+        connectionForwardingJob = scope.launch {
+            newTransport.connectionState.collect { _connectionState.value = it }
+        }
+
+        val address = AdapterKey.address(key)
+        if (bounded) {
+            withTimeoutOrNull(CONNECT_TIMEOUT_MILLIS) { newTransport.connect(address); true }
+                ?: throw ObdTransportException("not in range")
+        } else {
+            newTransport.connect(address)
+        }
+        newDriver.initialize()
+        driver = newDriver.also(::applyEcuLinks) // the profile may have changed meanwhile
+        ensurePolling()
+
+        checkingData = true
+        return try {
+            withTimeoutOrNull(DATA_TIMEOUT_MILLIS) { _obdValues.first { it.isNotEmpty() } } != null
+        } finally {
+            checkingData = false
+        }
+    }
+
+    /** Another adapter means another car: nothing measured on the last one may carry over. */
+    private suspend fun startCar(key: String) {
+        _adapterKey.value = key
+        resetCarState()
+        lock.withLock {
+            lastKnownRaw.clear()
+            forgetPolls()
+            setObdValues(emptyMap())
+        }
+    }
+
+    private fun resetCarState() {
+        dtcScanJob?.cancel()
+        dtcScanJob = null
+        _dtcScanState.value = DtcScanState.Idle
+        efficiencyTracker.reset()
     }
 
     private suspend fun releaseTransport(error: String) {
@@ -317,27 +378,13 @@ class PollingEngine(
         _connectionState.value = ObdConnectionState.Error(error)
     }
 
-    /**
-     * Starts over on the last adapter if [connect] gave up on it (adapter asleep at the end of a
-     * drive) - called when something suggests the car is back on. No-op otherwise.
-     */
-    fun retryIfGaveUp() {
-        val address = lastDeviceAddress ?: return
-        if (_connectionState.value !is ObdConnectionState.Error || connectJob?.isActive == true) return
-        DebugFileLogger.i(TAG, "Car looks back on - retrying $address")
-        connectAsync(address)
-    }
-
     /** Restarts TRIP / TRIP AVG from the next readings (a Route Planner trip just started). */
     fun resetTripEfficiency() = efficiencyTracker.reset()
 
     suspend fun disconnect() {
         connectJob?.cancelAndJoin()
         connectJob = null
-        dtcScanJob?.cancel()
-        dtcScanJob = null
-        _dtcScanState.value = DtcScanState.Idle
-        efficiencyTracker.reset()
+        resetCarState()
         pollJob?.cancel()
         pollJob = null
         connectionForwardingJob?.cancel()
@@ -688,11 +735,11 @@ class PollingEngine(
             } else if (!_vehicleProfile.value.isIce || answeredGroups.isEmpty() || sortedDueGroups.any { it in answeredGroups }) {
                 // (On ICE, a cycle of nothing but PIDs this car never supported says nothing about the link.)
                 consecutiveFailedCycles++
-                val address = lastDeviceAddress
-                if (consecutiveFailedCycles >= RECONNECT_AFTER_FAILED_CYCLES && connectJob?.isActive != true && address != null) {
-                    DebugFileLogger.w(TAG, "$consecutiveFailedCycles consecutive fully-failed poll cycles - reconnecting to $address")
+                val key = _adapterKey.value
+                if (consecutiveFailedCycles >= RECONNECT_AFTER_FAILED_CYCLES && connectJob?.isActive != true && key != null) {
+                    DebugFileLogger.w(TAG, "$consecutiveFailedCycles consecutive fully-failed poll cycles - reconnecting to $key")
                     consecutiveFailedCycles = 0
-                    connectAsync(address)
+                    connectAsync(listOf(key) + (candidateKeys - key), firstOneFirst = true)
                 }
             }
 
@@ -714,6 +761,8 @@ class PollingEngine(
         private const val TAG = "PollingEngine"
         private const val MAX_CONNECT_ATTEMPTS = 5
         private const val DATA_TIMEOUT_MILLIS = 8000L
+        /** Longer than a phone takes to find out a Bluetooth device isn't there (about 5 s). */
+        private const val CONNECT_TIMEOUT_MILLIS = 12_000L
         private const val IN_CAR_RETRY_MILLIS = 30_000L
         const val FAST_POLL_INTERVAL_MILLIS = 150L
         const val MEDIUM_POLL_INTERVAL_MILLIS = 2000L

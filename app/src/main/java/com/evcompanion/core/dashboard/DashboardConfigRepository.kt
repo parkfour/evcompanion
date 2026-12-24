@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -17,7 +19,40 @@ import kotlinx.coroutines.withContext
  */
 class DashboardConfigRepository(private val context: Context) {
 
-    private val overrideFile: File by lazy { File(context.filesDir, "dashboards/override.json") }
+    /**
+     * Combustion cars have their own default layout, and so their own override: an imported EV
+     * layout would show a gas car nothing.
+     */
+    @Volatile
+    private var isIce = false
+    private val overrideFile: File get() = overrideFile(isIce)
+    private val defaultAssetPath: String get() = if (isIce) ICE_ASSET_PATH else DEFAULT_ASSET_PATH
+
+    private fun overrideFile(ice: Boolean) =
+        File(context.filesDir, if (ice) "dashboards/override_ice.json" else "dashboards/override.json")
+
+    /** Switches between the EV and combustion layouts; also picks up a changed override file. */
+    suspend fun use(ice: Boolean) {
+        isIce = ice
+        reload()
+    }
+
+    /** The imported layout for that kind of car, or null when the bundled one is in use. */
+    suspend fun overrideText(ice: Boolean): String? = withContext(Dispatchers.IO) {
+        overrideFile(ice).takeIf { it.exists() }?.readText()
+    }
+
+    /** Replaces the imported layout for that kind of car (null: bundled); [use] or [reload] then shows it. */
+    suspend fun setOverrideText(ice: Boolean, jsonText: String?) = withContext(Dispatchers.IO) {
+        val file = overrideFile(ice)
+        if (jsonText == null) {
+            file.delete()
+        } else {
+            file.parentFile?.mkdirs()
+            file.writeText(jsonText)
+        }
+        Unit
+    }
 
     private val _activeConfig = MutableStateFlow<DashboardConfig?>(null)
     val activeConfig: StateFlow<DashboardConfig?> = _activeConfig.asStateFlow()
@@ -29,7 +64,12 @@ class DashboardConfigRepository(private val context: Context) {
     private val _isOverridden = MutableStateFlow(false)
     val isOverridden: StateFlow<Boolean> = _isOverridden.asStateFlow()
 
-    suspend fun reload() = withContext(Dispatchers.IO) {
+    // One at a time, so a reload started for the previous car can't finish last.
+    private val reloadLock = Mutex()
+
+    suspend fun reload() = reloadLock.withLock { load() }
+
+    private suspend fun load() = withContext(Dispatchers.IO) {
         // Caught rather than left to propagate: this runs fire-and-forget from AppContainer's
         // init (and from clearOverride), with no CoroutineExceptionHandler installed anywhere -
         // an uncaught exception here (e.g. the asset somehow missing) would otherwise crash the
@@ -46,14 +86,14 @@ class DashboardConfigRepository(private val context: Context) {
             }
         }
         try {
-            val text = context.assets.open(DEFAULT_ASSET_PATH).bufferedReader().use { it.readText() }
+            val text = context.assets.open(defaultAssetPath).bufferedReader().use { it.readText() }
             val result = DashboardConfigParser.parse(text)
-            result.warnings.forEach { Log.w(TAG, "default.json: $it") }
+            result.warnings.forEach { Log.w(TAG, "$defaultAssetPath: $it") }
             _activeConfig.value = result.config
             _isOverridden.value = false
             _overrideWarnings.value = emptyList()
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to load $DEFAULT_ASSET_PATH", e)
+            Log.e(TAG, "Failed to load $defaultAssetPath", e)
         }
     }
 
@@ -93,13 +133,14 @@ class DashboardConfigRepository(private val context: Context) {
         "bmw_i4_84kwh" -> "dashboards/obdb_ev.json"
         "ioniq5_awd_77kwh", "ioniq5_rwd_77kwh", "ioniq6_awd_77kwh", "kia_ev6_awd_77kwh",
         "hyundai_kona_ev_2024_65kwh" -> DEFAULT_ASSET_PATH
+        "generic_obd2_gas", "generic_obd2_diesel" -> ICE_ASSET_PATH
         else -> null
     }
 
     /** True if a vehicle-specific layout is bundled for [presetId] distinct from default.json. */
     fun hasBundledDashboardForPreset(presetId: String?): Boolean {
         val asset = getBundledDashboardAssetForPreset(presetId)
-        return asset != null && asset != DEFAULT_ASSET_PATH
+        return asset != null && asset != defaultAssetPath
     }
 
     /**
@@ -108,7 +149,7 @@ class DashboardConfigRepository(private val context: Context) {
      */
     suspend fun applyBundledDashboard(presetId: String?): Boolean = withContext(Dispatchers.IO) {
         val assetPath = getBundledDashboardAssetForPreset(presetId) ?: return@withContext false
-        if (assetPath == DEFAULT_ASSET_PATH) {
+        if (assetPath == defaultAssetPath) {
             clearOverride()
             return@withContext true
         }
@@ -125,7 +166,7 @@ class DashboardConfigRepository(private val context: Context) {
     /** Returns the base bundled default dashboard config without modifying repository state. */
     suspend fun getDefaultConfig(): DashboardConfig? = withContext(Dispatchers.IO) {
         try {
-            val text = context.assets.open(DEFAULT_ASSET_PATH).bufferedReader().use { it.readText() }
+            val text = context.assets.open(defaultAssetPath).bufferedReader().use { it.readText() }
             DashboardConfigParser.parse(text).config
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse default config", e)
@@ -139,7 +180,7 @@ class DashboardConfigRepository(private val context: Context) {
             overrideFile.readText()
         } else {
             try {
-                context.assets.open(DEFAULT_ASSET_PATH).bufferedReader().use { it.readText() }
+                context.assets.open(defaultAssetPath).bufferedReader().use { it.readText() }
             } catch (e: Exception) {
                 "{}"
             }
@@ -149,5 +190,6 @@ class DashboardConfigRepository(private val context: Context) {
     companion object {
         private const val TAG = "DashboardConfigRepository"
         private const val DEFAULT_ASSET_PATH = "dashboards/default.json"
+        private const val ICE_ASSET_PATH = "dashboards/ice_default.json"
     }
 }

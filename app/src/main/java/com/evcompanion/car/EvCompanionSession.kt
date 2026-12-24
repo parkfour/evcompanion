@@ -16,7 +16,7 @@ class EvCompanionSession : Session() {
         // loaded here too rather than assuming MainActivity already did it.
         lifecycleScope.launch { container.presetRepository.reload() }
         // Android Auto starting = we're in the car, so pick the adapter back up if needed.
-        container.reconnectLastDeviceIfPermitted()
+        container.reconnectIfPermitted()
         return DashboardScreen(carContext, container)
     }
 }

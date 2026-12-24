@@ -59,7 +59,7 @@ class EvTelemetryBroadcastService : Service() {
     override fun onCreate() {
         super.onCreate()
         // The planner opening is as good a sign as our own app opening.
-        (application as App).container.reconnectLastDeviceIfPermitted()
+        (application as App).container.reconnectIfPermitted()
     }
 
     private val binder = object : IEvTelemetryService.Stub() {

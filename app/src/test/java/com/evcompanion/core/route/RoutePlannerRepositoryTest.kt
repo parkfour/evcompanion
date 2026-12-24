@@ -20,7 +20,7 @@ import org.junit.Test
 class RoutePlannerRepositoryTest {
 
     private class TestTransportFactory(private val transport: ObdTransport) : ObdTransportFactory(null) {
-        override fun create(deviceAddress: String): ObdTransport = transport
+        override fun create(key: String): ObdTransport = transport
     }
 
     private fun createRepository(testScope: TestScope, fakeContext: Context): Pair<RoutePlannerRepository, PollingEngine> {
