@@ -139,6 +139,8 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // A real android.os.Parcel for the IPC contract test; every other test runs on the plain JVM.
+    testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
     // org.json ships in the Android platform itself (no runtime dependency needed), but the
     // stub jar used for plain JVM unit tests throws on every call - this swaps in the real

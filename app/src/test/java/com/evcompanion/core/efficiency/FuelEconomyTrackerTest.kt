@@ -63,4 +63,26 @@ class FuelEconomyTrackerTest {
         t.update(60.0, 5.0, 0L)
         assertEquals(0.0, t.update(60.0, 5.0, 60_000L).tripMiles, 0.0)
     }
+
+    @Test
+    fun `smoothed consumption follows the instant one and is unknown while stopped`() {
+        val tracker = FuelEconomyTracker()
+        fun at(seconds: Int, mph: Double?, lph: Double?) = tracker.update(mph, lph, seconds * 1_000L).smoothedLPer100Km
+        // 60 mph = 96.56 km/h; 6 L/h = 6.21 L/100km
+        assertEquals(6.214, at(0, 60.0, 6.0)!!, 0.01)
+        val spike = at(1, 60.0, 30.0)!!
+        assertEquals(true, spike > 6.3 && spike < 31.0 / 2)
+        var last = 0.0
+        for (s in 2..40) last = at(s, 60.0, 30.0)!!
+        assertEquals(31.07, last, 0.1)
+        assertNull(at(41, 1.0, 1.0))
+        assertNull(at(42, 60.0, null))
+        assertEquals(0.0, at(43, 60.0, 0.0)!!, 0.0) // coasting
+    }
+
+    @Test
+    fun `trip consumption is the trip mpg in metric`() {
+        val s = FuelEconomyTracker.Snapshot(null, 23.5214583, 0.0, null)
+        assertEquals(10.0, s.tripLPer100Km!!, 1e-6)
+    }
 }

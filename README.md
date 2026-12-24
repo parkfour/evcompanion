@@ -84,8 +84,8 @@ Phone app:
 - **Fuel economy** (`core.efficiency.FuelEconomyTracker`) - from the engine fuel rate (`015E`) when
   the car reports it, otherwise from mass air flow (`0110`): 14.7:1 for gasoline; for diesel only
   together with the commanded air-fuel ratio (`0144`). Without those it shows `--`.
-- **EV Route Planner link** - EVs only: with a combustion car selected the app tells the planner
-  that no car is connected and sends nothing more.
+- **EV Route Planner link** - streams live data to the planner for EVs and combustion cars, and
+  shows its trip on the dashboard. See [docs/TELEMETRY_IPC.md](docs/TELEMETRY_IPC.md).
 
 ## Using it
 

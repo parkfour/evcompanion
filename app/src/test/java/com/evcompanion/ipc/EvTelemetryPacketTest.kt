@@ -86,7 +86,7 @@ class EvTelemetryPacketTest {
         val v = values + mapOf(dv("000_Requested Charge Current", 250.0, "A"), dv("000_Requested Charge Power", 175.6, "kW"))
         val p = EvTelemetryBroadcastService.buildTelemetryPacket(v, rows3, "x", VehicleProfile(), true, true, now)
 
-        assertEquals(3, p.packetVersion)
+        assertEquals(EvTelemetryPacket.CURRENT_VERSION, p.packetVersion)
         assertEquals(250f, p.requestedChargeCurrentA)
         assertEquals(175.6f, p.requestedChargePowerKw, 0.001f)
         assertTrue(build().requestedChargeCurrentA.isNaN()) // preset without the PID
@@ -164,13 +164,62 @@ class EvTelemetryPacketTest {
         assertTrue(p.isCharging)
     }
 
+    private val gasRows = com.evcompanion.core.preset.TorquePresetParser
+        .parse(java.io.File("src/main/assets/presets/generic_obd2_gas.csv").readText()).rows.map { it.name }
+    private val gasProfile = VehicleProfile(powertrain = VehicleProfile.Powertrain.ICE)
+    private val gasValues = mapOf(
+        dv("000_Vehicle Speed", 96.0, "km/h"), dv("000_Odometer", 41_234.5, "km"), dv("000_Fuel Level", 50.0, "%"),
+        dv("000_Engine Coolant Temperature", 90.0, "C"), dv("000_Engine Oil Temperature", 95.0, "C"),
+        dv("000_Ambient Air Temperature", 20.0, "C"),
+    )
+    private val fuel = com.evcompanion.core.efficiency.FuelReadings(6.5, 6.8, 7.2, 321.125)
+
+    private fun buildGas(rows: List<String> = gasRows, v: Map<String, DecodedValue> = gasValues, profile: VehicleProfile = gasProfile) =
+        EvTelemetryBroadcastService.buildTelemetryPacket(
+            v, rows, "generic_obd2_gas", profile, adapterConnected = true, isCharging = true, now,
+            sensorValues = mapOf(dv("BM6 Voltage", 12.6, "V")), fuel = fuel,
+        )
+
     @Test
-    fun `a combustion car reaches the planner as no car at all`() {
-        val p = EvTelemetryBroadcastService.notConnectedPacket(now)
-        assertFalse(p.obdConnected)
-        assertEquals("", p.vehicleProfileId)
-        assertTrue(p.socPercent.isNaN())
-        assertTrue(p.vehicleSpeedKph.isNaN())
-        assertTrue(p.odometerKm.isNaN())
+    fun `a combustion car sends its fuel, engine and shared values`() {
+        val p = buildGas()
+        assertEquals(4, p.packetVersion)
+        assertEquals("ice", p.powertrain)
+        assertEquals("gasoline", p.fuelType)
+        assertTrue(p.obdConnected)
+        assertEquals("generic_obd2_gas", p.vehicleProfileId)
+        assertEquals(96f, p.vehicleSpeedKph)
+        assertEquals(41_234.5, p.odometerKm, 0.0)
+        assertEquals(20f, p.ambientTempCelsius)
+        assertEquals(12.6f, p.sensorValues["BM6 Voltage"])
+        assertEquals(50f, p.fuelLevelPercent)
+        assertEquals(6.5f, p.fuelRateLitersPerHour)
+        assertEquals(6.8f, p.currentFuelEconomyLPer100Km)
+        assertEquals(7.2f, p.tripFuelEconomyLPer100Km)
+        assertEquals(321.125, p.cumulativeFuelUsedLiters, 0.0)
+        assertEquals(90f, p.coolantTempCelsius)
+        assertEquals(95f, p.oilTempCelsius)
+        assertTrue(p.transTempCelsius.isNaN()) // no such PID in the generic preset
+        val diesel = gasProfile.copy(fuelType = VehicleProfile.FuelType.DIESEL)
+        assertEquals("diesel", buildGas(profile = diesel).fuelType)
+    }
+
+    @Test
+    fun `a combustion car sends no battery values, even when its PID file has some`() {
+        val p = buildGas(gasRows + rows, gasValues + values)
+        assertFalse(p.isCharging)
+        listOf(p.socPercent, p.packMinTempCelsius, p.inputPowerKw, p.currentEfficiencyWhPerKm, p.tripEfficiencyWhPerKm)
+            .forEach { assertTrue(it.isNaN()) }
+        assertTrue(p.cumulativeDischargedKwh.isNaN() && p.cumulativeRegenKwh.isNaN())
+        assertEquals(EvTelemetryPacket.CHARGE_PORT_UNKNOWN, p.chargePort)
+    }
+
+    @Test
+    fun `an EV sends no fuel values`() {
+        val p = buildGas(profile = VehicleProfile())
+        assertEquals("ev", p.powertrain)
+        listOf(p.fuelLevelPercent, p.fuelRateLitersPerHour, p.currentFuelEconomyLPer100Km, p.tripFuelEconomyLPer100Km, p.coolantTempCelsius)
+            .forEach { assertTrue(it.isNaN()) }
+        assertTrue(p.cumulativeFuelUsedLiters.isNaN())
     }
 }

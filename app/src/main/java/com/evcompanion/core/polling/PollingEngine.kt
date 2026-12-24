@@ -3,6 +3,9 @@ package com.evcompanion.core.polling
 import com.evcompanion.core.adapters.AdapterKey
 import com.evcompanion.core.debug.DebugFileLogger
 import com.evcompanion.core.efficiency.FuelEconomyTracker
+import com.evcompanion.core.efficiency.FuelReadings
+import com.evcompanion.core.efficiency.FuelUsedCounter
+import com.evcompanion.core.efficiency.FuelUsedStore
 import com.evcompanion.core.efficiency.TripEfficiencyTracker
 import com.evcompanion.core.obd.Elm327Driver
 import com.evcompanion.core.obd.ObdConnectionState
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,6 +61,7 @@ class PollingEngine(
     /** Called before each try at an adapter / once one delivers data - see AdapterGarage. */
     private val onConnecting: suspend (String) -> Unit = {},
     private val onConnected: suspend (String) -> Unit = {},
+    fuelUsedStore: FuelUsedStore = FuelUsedStore.None,
     private val pollIntervalMillis: Long = FAST_POLL_INTERVAL_MILLIS,
     private val timeProvider: () -> Long = { System.currentTimeMillis() },
 ) {
@@ -78,6 +83,7 @@ class PollingEngine(
 
     private fun setObdValues(obd: Map<String, DecodedValue>) = synchronized(publishLock) {
         _obdValues.value = obd
+        if (obd.isEmpty()) _fuelReadings.update { FuelReadings(cumulativeLiters = it.cumulativeLiters) }
         publishLocked()
     }
 
@@ -175,6 +181,13 @@ class PollingEngine(
     val dtcScanner = DtcScanner { header -> _vehicleProfile.value.ecu(header)?.name }
     private val efficiencyTracker = TripEfficiencyTracker()
     private val fuelEconomyTracker = FuelEconomyTracker()
+    private val fuelUsedCounter = FuelUsedCounter(fuelUsedStore)
+    /** When the car last answered with a fuel rate or air flow - a held value must not keep burning fuel. */
+    private var fuelReadAt: Long? = null
+
+    private val _fuelReadings = MutableStateFlow(FuelReadings())
+    /** A combustion car's fuel burn and consumption, for the telemetry packet. */
+    val fuelReadings: StateFlow<FuelReadings> = _fuelReadings.asStateFlow()
 
     private val _dtcScanState = MutableStateFlow<DtcScanState>(DtcScanState.Idle)
     val dtcScanState: StateFlow<DtcScanState> = _dtcScanState.asStateFlow()
@@ -363,6 +376,9 @@ class PollingEngine(
     private suspend fun startCar(key: String) {
         carKey = key
         resetCarState()
+        fuelReadAt = null
+        fuelUsedCounter.start(key)
+        _fuelReadings.value = FuelReadings(cumulativeLiters = fuelUsedCounter.total)
         lock.withLock {
             lastKnownRaw.clear()
             forgetPolls()
@@ -709,7 +725,7 @@ class PollingEngine(
                 }
                 val speedMph = inMiles(findSnapshotEntry(all, profile.roles.speed))
                 merged += if (profile.isIce) {
-                    fuelEconomyValues(profile, all, speedMph, updatedNow)
+                    fuelEconomyValues(profile, all, speedMph, polledNames, updatedNow)
                 } else {
                     // Only a reading from this cycle: the tracker checks a jump against the next reading, and
                     // the held value seen again by a faster PID's cycle would confirm itself.
@@ -784,15 +800,21 @@ class PollingEngine(
         profile: VehicleProfile,
         all: Map<String, Double>,
         speedMph: Double?,
+        polledNames: Set<String>,
         now: Long,
     ): Map<String, DecodedValue> {
-        val burn = FuelEconomyTracker.litersPerHour(
+        val sources = listOfNotNull(findSnapshotEntry(all, profile.roles.fuelRate), findSnapshotEntry(all, profile.roles.maf))
+        if (sources.any { it.key in polledNames }) fuelReadAt = now
+        val isFresh = fuelReadAt?.let { now - it <= FuelUsedCounter.MAX_GAP_MS } == true
+        val burn = if (!isFresh) null else FuelEconomyTracker.litersPerHour(
             fuelRate = findSnapshotValue(all, profile.roles.fuelRate),
             mafGramsPerSecond = findSnapshotValue(all, profile.roles.maf),
             lambda = findSnapshotValue(all, profile.roles.lambda),
             fuel = profile.fuelType,
         )
         val trip = fuelEconomyTracker.update(speedMph, burn, now)
+        fuelUsedCounter.update(burn, now)
+        _fuelReadings.value = FuelReadings(burn, trip.smoothedLPer100Km, trip.tripLPer100Km, fuelUsedCounter.total)
         return calculatedValues(
             now,
             Triple("Instant Fuel Economy", "INSTANT", trip.instantMpg?.let { it to "mpg" }),

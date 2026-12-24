@@ -1,6 +1,7 @@
 package com.evcompanion.core.efficiency
 
 import com.evcompanion.core.vehicle.VehicleProfile.FuelType
+import kotlin.math.exp
 
 /** Instant and trip fuel economy of a combustion car, from road speed and fuel burn. */
 class FuelEconomyTracker {
@@ -10,12 +11,18 @@ class FuelEconomyTracker {
         val tripMpg: Double?,
         val tripMiles: Double,
         val tripLiters: Double?,
-    )
+        /** Smoothed instant consumption; null while (almost) stopped. */
+        val smoothedLPer100Km: Double? = null,
+    ) {
+        val tripLPer100Km: Double? get() = tripMpg?.takeIf { it > 0.0 }?.let { L_PER_100KM_AT_1_MPG / it }
+    }
 
     private var miles = 0.0
     private var fuelMiles = 0.0
     private var liters = 0.0
     private var lastMs: Long? = null
+    private var smoothKmh: Double? = null
+    private var smoothLitersPerHour: Double? = null
 
     // reset() and update() come from different coroutines.
     @Synchronized
@@ -24,6 +31,8 @@ class FuelEconomyTracker {
         fuelMiles = 0.0
         liters = 0.0
         lastMs = null
+        smoothKmh = null
+        smoothLitersPerHour = null
     }
 
     @Synchronized
@@ -45,12 +54,32 @@ class FuelEconomyTracker {
             tripMpg = if (fuelMiles >= MIN_TRIP_MILES && liters > 0.0) mpg(fuelMiles, liters) else null,
             tripMiles = miles,
             tripLiters = liters.takeIf { it > 0.0 },
+            smoothedLPer100Km = smoothed(speedMph?.let { it * KM_PER_MILE }, litersPerHour, dtMs),
         )
+    }
+
+    /** Speed and burn are smoothed apart: smoothing their ratio would let one crawl swamp the rest. */
+    private fun smoothed(kmh: Double?, litersPerHour: Double?, dtMs: Long): Double? {
+        if (kmh == null || litersPerHour == null || kmh < MIN_MOVING_KMH || dtMs > MAX_GAP_MS) {
+            smoothKmh = null
+            smoothLitersPerHour = null
+            return null
+        }
+        val weight = 1 - exp(-dtMs.coerceAtLeast(0L) / SMOOTHING_MS)
+        val speed = smoothKmh.let { if (it == null) kmh else it + weight * (kmh - it) }
+        val burn = smoothLitersPerHour.let { if (it == null) litersPerHour else it + weight * (litersPerHour - it) }
+        smoothKmh = speed
+        smoothLitersPerHour = burn
+        return burn / speed * 100
     }
 
     companion object {
         private const val MAX_GAP_MS = 10_000L
         private const val MIN_TRIP_MILES = 0.1
+        private const val MIN_MOVING_KMH = 5.0
+        private const val SMOOTHING_MS = 5_000.0
+        private const val KM_PER_MILE = 1.609344
+        private const val L_PER_100KM_AT_1_MPG = 235.214583
         private const val LITERS_PER_US_GALLON = 3.785411784
         /** Coasting burns nothing, which would be infinite. */
         private const val MAX_MPG = 999.0

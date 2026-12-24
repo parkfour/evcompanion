@@ -54,7 +54,7 @@ to state what is different about your car.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `name` | String | `"Generic"` | Shown in the phone app so you can tell which profile is active. |
-| `powertrain` | `"ev"` or `"ice"` | `"ev"` | `"ice"` = a car that burns fuel (including non-plug-in hybrids): fuel economy, gas stations and the gas dashboard instead of charging, chargers and the Route Planner link. **An imported gas-car CSV needs a profile with `"powertrain": "ice"`**; without it the car is treated as an EV. |
+| `powertrain` | `"ev"` or `"ice"` | `"ev"` | `"ice"` = a car that burns fuel (including non-plug-in hybrids): fuel economy, gas stations and the gas dashboard instead of charging and chargers. **An imported gas-car CSV needs a profile with `"powertrain": "ice"`**; without it the car is treated as an EV. |
 | `fuelType` | `"gasoline"` or `"diesel"` | `"gasoline"` | `"ice"` only. Picks the fuel-economy calculation and which gas stations are listed. |
 | `lowFuelThresholdPct` | Number | `15` | `"ice"` only. At or below this fuel level the gas station list is marked LOW FUEL. |
 | `roles` | Object | see below | Which PID plays which part in the app's calculations. |
@@ -91,7 +91,7 @@ row called `000_Battery Current`.
 | `fuelLevel` | `["Fuel Level"]` | The low-fuel marking, in %. |
 | `rpm` | `["Engine RPM"]` | Checking that the car answers. |
 
-`coolantTemp`, `oilTemp`, `transTemp`, `intakeTemp`, `boostOrMap`, `barometricPressure` and
+`coolantTemp`, `oilTemp` and `transTemp` (in °C) are sent to EV Route Planner. `intakeTemp`, `boostOrMap`, `barometricPressure` and
 `batteryVoltage` are accepted too, but nothing uses them yet: the dashboard finds those values by PID name.
 
 A minimal gas-car profile: `{ "name": "My van", "powertrain": "ice", "fuelType": "gasoline" }`

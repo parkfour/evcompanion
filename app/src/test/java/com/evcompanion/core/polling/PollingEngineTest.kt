@@ -489,4 +489,35 @@ class PollingEngineTest {
         assertTrue("Trip Fuel Economy" !in engine.values.value)
         engine.disconnect()
     }
+
+    @Test
+    fun `gas car - fuel used adds up from the fuel rate, or air flow without one, and outlives a trip reset`() = runTest {
+        // Two minutes: 10 L/h measured, or 20 g/s of air = 6.57 L/h
+        for ((extra, litersPerHour) in listOf(("015E" to "41 5E 00 C8") to 10.0, ("0110" to "41 10 07 D0") to 6.574)) {
+            val (engine, _) = driveGasCar("010D" to "41 0D 60", "012F" to "41 2F 80", extra)
+            val fuel = engine.fuelReadings.value
+            assertEquals(litersPerHour, fuel.litersPerHour!!, 0.01)
+            assertEquals(litersPerHour / 96 * 100, fuel.instantLPer100Km!!, 0.1)
+            assertEquals(litersPerHour / 30, fuel.cumulativeLiters!!, 0.02)
+            engine.resetTripEfficiency()
+            advanceTimeBy(30_000)
+            assertTrue(engine.fuelReadings.value.cumulativeLiters!! > fuel.cumulativeLiters!!)
+            val beforeDisconnect = engine.fuelReadings.value.cumulativeLiters!!
+            engine.disconnect()
+            assertEquals(beforeDisconnect, engine.fuelReadings.value.cumulativeLiters!!, 0.0)
+            assertEquals(null, engine.fuelReadings.value.litersPerHour)
+        }
+    }
+
+    @Test
+    fun `gas car - a fuel rate that stops answering stops counting`() = runTest {
+        val (engine, transport) = driveGasCar("010D" to "41 0D 60", "015E" to "41 5E 00 C8", "012F" to "41 2F 80")
+        transport.respondTo("015E", "NO DATA")
+        advanceTimeBy(20_000)
+        val stopped = engine.fuelReadings.value
+        assertEquals(null, stopped.litersPerHour)
+        advanceTimeBy(60_000)
+        assertEquals(stopped.cumulativeLiters!!, engine.fuelReadings.value.cumulativeLiters!!, 0.0)
+        engine.disconnect()
+    }
 }

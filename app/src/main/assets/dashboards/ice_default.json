@@ -234,6 +234,24 @@
           "hero": {
             "type": "dial"
           }
+        },
+        {
+          "id": "route_planner",
+          "when": "route_planner",
+          "replaces": "battery_12v_gas",
+          "label": "ROUTE / TRIP",
+          "values": [
+            {
+              "pidNames": [
+                "Distance to Destination",
+                "Since Home Distance"
+              ],
+              "sublabel": "DISTANCE"
+            }
+          ],
+          "hero": {
+            "type": "value"
+          }
         }
       ]
     },

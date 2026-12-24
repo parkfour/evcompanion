@@ -2,7 +2,8 @@
 
 Car Companion streams live car telemetry to other apps on the same phone over an AIDL bound
 service, `com.evcompanion.ipc.EvTelemetryBroadcastService`. Built for a route/charging planner
-that needs SOC, efficiency, temperatures and charging state.
+that needs SOC or fuel level, efficiency, temperatures and charging state. EVs and gas/diesel cars
+use the same service and packet; `powertrain` says which one is selected.
 
 ## Contract files (copy byte-for-byte into the subscriber app)
 
@@ -24,15 +25,17 @@ they need the new `EvTelemetryPacket.kt` to see new fields.
 **Mixed versions:** a subscriber built with a newer `EvTelemetryPacket.kt` than the installed EV
 Companion reads every field the older app didn't write as **0** (Android's past-the-end parcel
 read), not NaN or the Kotlin default. Check `packetVersion` (0 = pre-0.18, 2 = 0.18+, 3 = 0.99+) before
-trusting any field from the version-2 or version-3 blocks. Bump `CURRENT_VERSION` with each appended block.
+trusting any field from the version-2, -3 or -4 blocks (4 = after 1.0.0 (83)). Bump `CURRENT_VERSION` with each appended block.
 
 ## Service behaviour
 
 - `registerCallback` immediately pushes the current packet, then one every **3 s**
   (`BROADCAST_INTERVAL_MS`, fixed; the contract is 2-5 s).
 - `getLatestTelemetry()` returns a fresh snapshot on demand.
-- While a gas or diesel car is selected, subscribers get one packet with `obdConnected = false`, a
-  blank `vehicleProfileId` and no readings, then nothing until an EV is selected again.
+- A gas or diesel car streams the same way with `powertrain = "ice"`: the version-4 fuel and engine
+  fields plus the shared ones (`vehicleProfileId`, `obdConnected`, `vehicleSpeedKph`, `odometerKm`,
+  `ambientTempCelsius`, `cabinTempCelsius`, `cabinHumidityPercent`, `sensorValues`). Every battery
+  and charging field is NaN / false / `CHARGE_PORT_UNKNOWN`.
 - The callback is `oneway`, so a slow subscriber never blocks Car Companion. It arrives on a
   binder thread; post to main before touching UI.
 - Streaming runs only while at least one callback is registered. Meanwhile the service asks the
@@ -66,7 +69,7 @@ trusting any field from the version-2 or version-3 blocks. Bump `CURRENT_VERSION
 
 | Field | Source / meaning |
 |---|---|
-| `packetVersion` | `CURRENT_VERSION` (3 since 0.99). Reads as 0 from an older Car Companion |
+| `packetVersion` | `CURRENT_VERSION` (3 since 0.99, 4 after 1.0.0 (83)). Reads as 0 from an older Car Companion |
 | `vehicleSpeedKph` | Car speed PID (role `speed`), converted to km/h from mph when the PID is in mph |
 | `odometerKm` | Car odometer (role `odometer`), converted to km - diff two packets for distance |
 | `packMaxTempCelsius` | Hottest HV module (`Battery Max Temperature`) - high = DC charging will throttle |
@@ -85,7 +88,24 @@ trusting any field from the version-2 or version-3 blocks. Bump `CURRENT_VERSION
 | `requestedChargeCurrentA` | Current the BMS is asking the charger for, A (`Requested Charge Current`). NaN if the preset doesn't read it |
 | `requestedChargePowerKw` | That current x pack voltage, kW (`Requested Charge Power`) - rises at constant current as the pack voltage climbs. Compare with `inputPowerKw` (what actually flows) |
 
-- **Held charge values:** `socPercent`, `remainingEnergyKwh`, `stateOfHealthPercent`, the two
+### Version 4 fields (after Car Companion 1.0.0 (83), check `packetVersion >= 4`)
+
+| Field | Meaning |
+|---|---|
+| `powertrain` | `POWERTRAIN_EV` or `POWERTRAIN_ICE`. **Read `powertrainOrDefault`**: the field itself is null in a packet from an older Car Companion |
+| `fuelType` | `FUEL_GASOLINE` or `FUEL_DIESEL`; only meaningful for `ice`. **Read `fuelTypeOrDefault`**, as above |
+| `fuelLevelPercent` | Tank level 0-100 (`01 2F`) |
+| `fuelRateLitersPerHour` | Fuel burn: the car's own figure (`01 5E`), else from mass air flow (`01 10`). A diesel's air flow also needs its air-fuel ratio (`01 44`), otherwise NaN |
+| `currentFuelEconomyLPer100Km` | Instant consumption smoothed over about 5 s; **NaN below 5 km/h**, 0 while coasting on fuel cut-off |
+| `tripFuelEconomyLPer100Km` | Average since connect or since a Route Planner trip started |
+| `cumulativeFuelUsedLiters` | Liters burned while Car Companion was reading this car, idling included. Only grows: trips, reconnects and app restarts don't reset it. Saved per adapter, so compare packets of the same car only. NaN until any burn is measured |
+| `coolantTempCelsius` / `oilTempCelsius` / `transTempCelsius` | `01 05` / `01 5C` / role `transTemp` (no standard PID, so NaN with the generic presets) |
+
+- **`cumulativeFuelUsedLiters` is counted by the app, not the car**, so unlike the battery counters
+  it misses fuel burned while Car Companion wasn't connected.
+- **New `String` fields must be nullable** (`String?`). A parcel from an older sender ends early and
+  `readString()` then returns null, which a non-null `String` answers with an exception.
+- **Held charge values (EV only):** `socPercent`, `remainingEnergyKwh`, `stateOfHealthPercent`, the two
   cumulative counters and `odometerKm` hold their last value read while `obdConnected` was true.
   This covers the gap between drives, the reconnect at the next start, and an app restart (the
   values are saved), so they never drop to NaN or jump. They're per car (`vehicleProfileId`).

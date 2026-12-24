@@ -35,6 +35,7 @@ import com.evcompanion.car.screens.dashboard.GraphHistoryTracker
 import com.evcompanion.car.screens.dashboard.LineChartDrawing
 import com.evcompanion.car.screens.dashboard.MotorDriveTypeTracker
 import com.evcompanion.core.route.RoutePlannerRepository
+import com.evcompanion.core.route.withoutBattery
 import com.evcompanion.core.dashboard.DashboardConfig
 import com.evcompanion.core.dashboard.ColorRules
 import com.evcompanion.core.debug.DebugFileLogger
@@ -163,7 +164,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private var gasStations: List<GasStation> = emptyList()
     private var gasLookupFailed = false
     private val stopHitBoxes = mutableListOf<Pair<Rect, NearbyStop>>()
-    private var routeTripPacket: com.parkfour.evrouteplanner.ipc.RouteTripPacket? = null
+    private var plannerPacket: com.parkfour.evrouteplanner.ipc.RouteTripPacket? = null
+    private val isIceCar: Boolean get() = container.pollingEngine.vehicleProfile.value.isIce
+    private val routeTripPacket: com.parkfour.evrouteplanner.ipc.RouteTripPacket?
+        get() = plannerPacket?.let { if (isIceCar) it.withoutBattery() else it }
 
     // Smallest number size each multi-value tile has needed, per slot size - see drawTileContent.
     // ponytail: never grows back within a session; reset on config reload if that ever bites.
@@ -582,8 +586,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
 
         lifecycleScope.launch {
             container.routePlannerRepository.tripPacket.collect { packet ->
-                val linkChanged = (packet == null) != (routeTripPacket == null)
-                routeTripPacket = packet
+                val linkChanged = (packet == null) != (plannerPacket == null)
+                plannerPacket = packet
                 // Planner link came or went: route tiles swap in/out, so the polled PIDs change too.
                 if (linkChanged) updateSubscriptionsForPage()
                 invalidateHeroPanelThrottled()
@@ -728,7 +732,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     arrivedSummary(packet)
                 } else if (packet != null && !packet.tripStatsDistanceKm.isNaN() && packet.tripStatsDistanceKm > 0) {
                     val (d, u) = Units.convert(packet.tripStatsDistanceKm, "km", unitPrefs)
-                    "${String.format(Locale.US, "%.1f", d)} $u · ${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh"
+                    "${String.format(Locale.US, "%.1f", d)} $u${kwhText(packet.tripStatsNetKwh)}"
                 } else formatGaugeValue(value, true, decimals(value))
             }
             else -> formatGaugeValue(value, true, decimals(value))
@@ -1786,7 +1790,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             if (!packet.lastTripPlannedArrivalSocPercent.isNaN()) append(" · plan ${pct(packet.lastTripPlannedArrivalSocPercent)}")
         }
         val charging = when (val n = packet.lastTripChargesCount) {
-            0 -> "No charging stops"
+            0 -> "No charging stops".takeUnless { isIceCar }
             else -> "$n charge${if (n == 1) "" else "s"} · ${packet.lastTripChargingSeconds / 60}m charging"
         }
         return listOfNotNull(dest, listOfNotNull(dist, duration).joinToString(" · ").ifEmpty { null }, battery, charging)
@@ -1844,10 +1848,13 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
         !packet.tripStatsDistanceKm.isNaN() && packet.tripStatsDistanceKm > 0 -> {
             val (shD, shU) = Units.convert(packet.tripStatsDistanceKm, "km", unitPrefs)
-            "Since home: ${shD.roundToInt()} $shU · ${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh"
+            "Since home: ${shD.roundToInt()} $shU${kwhText(packet.tripStatsNetKwh)}"
         }
         else -> null
     }
+
+    /** " · 12.3 kWh", or nothing when the planner has no figure (or the car no drive battery). */
+    private fun kwhText(kwh: Double): String = if (kwh.isNaN()) "" else String.format(Locale.US, " · %.1f kWh", kwh)
 
     private fun formatClockTime(epochMs: Long, units: UnitPreferences): String {
         val pattern = if (units.distance == com.evcompanion.core.units.DistanceUnit.KILOMETERS) "HH:mm" else "h:mm a"
@@ -1989,11 +1996,13 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     textSize = (h * 0.09f).coerceIn(11f, 18f)
                     typeface = activeTheme.labelTypeface
                 }
-                val line2 = "${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh used"
-                canvas.drawText(ellipsize(line2Paint, line2, textW), rect.left + pad, y + line2Paint.textSize, line2Paint)
-                y += line2Paint.textSize * 1.25f
+                if (!packet.tripStatsNetKwh.isNaN()) {
+                    val line2 = "${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh used"
+                    canvas.drawText(ellipsize(line2Paint, line2, textW), rect.left + pad, y + line2Paint.textSize, line2Paint)
+                    y += line2Paint.textSize * 1.25f
+                }
 
-                val line3 = if (packet.tripStatsChargesCount > 0) {
+                val line3 = if (isIceCar) "" else if (packet.tripStatsChargesCount > 0) {
                     val mins = packet.tripStatsChargingSeconds / 60
                     "${packet.tripStatsChargesCount} charges · +${packet.tripStatsChargedKwh.roundToInt()} kWh · ${mins}m"
                 } else {
@@ -2128,22 +2137,28 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     textSize = (h * 0.065f).coerceIn(13f, 24f)
                     typeface = Typeface.DEFAULT_BOLD
                 }
-                val stat1 = "${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh used" +
-                    if (effU.isNotEmpty()) " · ${String.format(Locale.US, "%.1f", eff)} $effU" else ""
-                canvas.drawText(ellipsize(statPaint, stat1, contentW), inner.left + pad, y + statPaint.textSize, statPaint)
-                y += statPaint.textSize * 1.35f
+                val stat1 = listOfNotNull(
+                    packet.tripStatsNetKwh.takeUnless { it.isNaN() }?.let { String.format(Locale.US, "%.1f kWh used", it) },
+                    if (effU.isNotEmpty()) "${String.format(Locale.US, "%.1f", eff)} $effU" else null,
+                ).joinToString(" · ")
+                if (stat1.isNotEmpty()) {
+                    canvas.drawText(ellipsize(statPaint, stat1, contentW), inner.left + pad, y + statPaint.textSize, statPaint)
+                    y += statPaint.textSize * 1.35f
+                }
 
                 val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = activeTheme.textSecondaryColor
                     textSize = (h * 0.055f).coerceIn(11f, 20f)
                     typeface = activeTheme.labelTypeface
                 }
-                val chargeSummary = if (packet.tripStatsChargesCount > 0) {
+                val chargeSummary = if (isIceCar) null else if (packet.tripStatsChargesCount > 0) {
                     val mins = packet.tripStatsChargingSeconds / 60
                     "${packet.tripStatsChargesCount} charges · +${packet.tripStatsChargedKwh.roundToInt()} kWh · ${mins}m charging"
                 } else "No charging stops"
-                canvas.drawText(ellipsize(subPaint, chargeSummary, contentW), inner.left + pad, y + subPaint.textSize, subPaint)
-                y += subPaint.textSize * 1.35f
+                if (chargeSummary != null) {
+                    canvas.drawText(ellipsize(subPaint, chargeSummary, contentW), inner.left + pad, y + subPaint.textSize, subPaint)
+                    y += subPaint.textSize * 1.35f
+                }
 
                 if (packet.tripStatsDays > 1) {
                     canvas.drawText("Road trip across ${packet.tripStatsDays} days", inner.left + pad, y + subPaint.textSize, subPaint)

@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -43,6 +42,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import com.evcompanion.core.vehicle.VehicleProfile.FuelType
+import com.evcompanion.core.efficiency.FuelUsedPrefs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,11 +87,12 @@ class AppContainer(private val context: Context) {
         scope = appScope,
         onConnecting = adapterGarage::connecting,
         onConnected = adapterGarage::connected,
+        fuelUsedStore = FuelUsedPrefs(context),
     )
     val sensorRepository = SensorRepository(context)
     val sensorHub: SensorHub = SensorHub(context, sensorRepository, pollingEngine::setExternalValues, appScope)
     val routePlannerRepository: com.evcompanion.core.route.RoutePlannerRepository =
-        com.evcompanion.core.route.RoutePlannerRepository(context, pollingEngine, appScope, autoStart = false)
+        com.evcompanion.core.route.RoutePlannerRepository(context, pollingEngine, appScope)
     internal val chargeHoldStore = ChargeHoldStore(context)
 
     /** The active preset plus the imported files, read and replaced as one - see [AdapterGarage]. */
@@ -197,11 +198,6 @@ class AppContainer(private val context: Context) {
                     setupInUse.value = base.id to version
                 }
             }
-        }
-
-        // The planner plans charging stops, so it has no part in a combustion car.
-        appScope.launch {
-            isIce.filterNotNull().collect { ice -> if (ice) routePlannerRepository.disconnect() else routePlannerRepository.connect() }
         }
 
         // Android Auto connecting = we're in the car, whether or not our app gets opened there.

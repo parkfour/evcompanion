@@ -284,4 +284,21 @@ class RoutePlannerRepositoryTest {
         repo.onPacketReceived(RouteTripPacket(timestampMs = 4L, hasActiveTrip = true))
         assertEquals(1, resets)
     }
+
+    @Test
+    fun `a combustion car keeps the route and loses the battery figures`() {
+        val trip = RouteTripPacket(
+            hasActiveTrip = true, destinationName = "Minneapolis", distanceToDestinationMeters = 5_000.0, etaDestinationEpochMs = 9L,
+            projectedArrivalSocPercent = 0f, plannedArrivalSocPercent = 20f, nextStopName = "Stop", nextStopStallsAvailable = 3,
+            nextStopChargeDurationSeconds = 600, tripStatsDistanceKm = 12.0, tripStatsNetKwh = 0.0, lastTripArrivalSocPercent = 0f,
+        ).withoutBattery()
+        assertEquals("Minneapolis", trip.destinationName)
+        assertEquals(5_000.0, trip.distanceToDestinationMeters, 0.0)
+        assertEquals("Stop", trip.nextStopName)
+        assertEquals(12.0, trip.tripStatsDistanceKm, 0.0)
+        assertTrue(trip.projectedArrivalSocPercent.isNaN() && trip.plannedArrivalSocPercent.isNaN())
+        assertTrue(trip.tripStatsNetKwh.isNaN() && trip.lastTripArrivalSocPercent.isNaN())
+        assertEquals(-1, trip.nextStopStallsAvailable)
+        assertEquals(0L, trip.nextStopChargeDurationSeconds)
+    }
 }

@@ -75,8 +75,8 @@ problems and improve the app, and will delete them on request.
 ### Other Park Four apps on your phone
 If you also install EV Route Planner (another Park Four app), the two apps can exchange data
 directly on your phone: Car Companion shares live vehicle data with it, and shows your planned
-trip (destination, distance, arrival time and expected battery level) from it. With a gas or diesel
-car selected it only says that no car is connected. Only apps signed
+trip (destination, distance, arrival time and expected battery level) from it. For a gas or diesel
+car the live data includes fuel level, fuel use and engine temperatures. Only apps signed
 by Park Four can connect, and the data does not leave your phone through this link.
 
 ### Settings

@@ -18,6 +18,7 @@ import android.os.RemoteException
 import com.evcompanion.App
 import com.evcompanion.car.screens.dashboard.ChargingDetector
 import com.evcompanion.core.debug.DebugFileLogger
+import com.evcompanion.core.efficiency.FuelReadings
 import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.polling.DecodedValue
 import com.evcompanion.core.polling.PollingEngine
@@ -32,8 +33,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -144,20 +143,13 @@ class EvTelemetryBroadcastService : Service() {
         }
     }
 
-    private suspend fun stream() = engine.vehicleProfile.map { it.isIce }.distinctUntilChanged().collectLatest { isIce ->
-        if (isIce) {
-            // The planner plans charging: tell it once that its car is gone, then stay quiet.
+    private suspend fun stream() = coroutineScope {
+        detectorProfile = null // fresh debounce per streaming session
+        launch { keepRolePidsPolled() }
+        while (isActive) {
+            updateChargingDetector()
             broadcast(snapshot())
-            return@collectLatest
-        }
-        coroutineScope {
-            detectorProfile = null // fresh debounce per streaming session
-            launch { keepRolePidsPolled() }
-            while (isActive) {
-                updateChargingDetector()
-                broadcast(snapshot())
-                delay(BROADCAST_INTERVAL_MS)
-            }
+            delay(BROADCAST_INTERVAL_MS)
         }
     }
 
@@ -165,7 +157,7 @@ class EvTelemetryBroadcastService : Service() {
     private suspend fun keepRolePidsPolled() {
         combine(engine.activePresetState, engine.vehicleProfile, ::Pair).collectLatest { (preset, profile) ->
             val rowNames = preset?.rows?.map { it.name }.orEmpty()
-            val names = profile.roles.allCandidateLists().mapNotNull { resolveRow(rowNames, it) }.toSet()
+            val names = profile.polledRoles().mapNotNull { resolveRow(rowNames, it) }.toSet()
             engine.subscribeMediumNames(names)
             try {
                 awaitCancellation()
@@ -195,12 +187,12 @@ class EvTelemetryBroadcastService : Service() {
         )
     }
 
-    private fun snapshot(): EvTelemetryPacket =
-        if (engine.vehicleProfile.value.isIce) {
-            notConnectedPacket(System.currentTimeMillis())
-        } else {
-            (application as App).container.run { chargeHoldStore.apply(livePacket(engine, chargingDetector.isCharging), adapterGarage.session.value) }
-        }
+    private fun snapshot(): EvTelemetryPacket {
+        val packet = livePacket(engine, chargingDetector.isCharging)
+        // Nothing to hold for a combustion car - and it must not wipe the EV's held charge.
+        if (packet.powertrain == EvTelemetryPacket.POWERTRAIN_ICE) return packet
+        return (application as App).container.run { chargeHoldStore.apply(packet, adapterGarage.session.value) }
+    }
 
     private fun broadcast(packet: EvTelemetryPacket) {
         val count = callbacks.beginBroadcast()
@@ -231,7 +223,13 @@ class EvTelemetryBroadcastService : Service() {
 
         private const val KM_PER_MILE = 1.609344
 
-        private fun VehicleProfile.Roles.allCandidateLists(): List<List<String>> =
+        private fun VehicleProfile.polledRoles(): List<List<String>> = if (isIce) roles.iceCandidateLists() else roles.evCandidateLists()
+
+        /** Fuel rate and air flow aren't here: the engine picks the one the car has - see PollingEngine.fuelEconomyNames. */
+        private fun VehicleProfile.Roles.iceCandidateLists(): List<List<String>> =
+            listOf(speed, odometer, ambientTemp, cabinTemp, cabinHumidity, fuelLevel, coolantTemp, oilTemp, transTemp)
+
+        private fun VehicleProfile.Roles.evCandidateLists(): List<List<String>> =
             listOf(speed, odometer, packPower, packCurrent, energyDischarged, energyCharged, soc, packMinTemp,
                 ambientTemp, cabinTemp, cabinHumidity, packMaxTemp, packVoltage, stateOfHealth, remainingEnergy,
                 maxChargePower, acChargePort, dcChargePort, cabinHeaterPower, requestedChargeCurrent, requestedChargePower) +
@@ -246,10 +244,6 @@ class EvTelemetryBroadcastService : Service() {
         private fun whPerKm(miPerKwh: Double?): Float =
             if (miPerKwh != null && miPerKwh > 0.0) (1000.0 / (miPerKwh * KM_PER_MILE)).toFloat() else Float.NaN
 
-        /** What the planner gets while a combustion car is selected: no car, and no gas-car readings. */
-        internal fun notConnectedPacket(nowMillis: Long): EvTelemetryPacket =
-            buildTelemetryPacket(emptyMap(), emptyList(), "", VehicleProfile(), adapterConnected = false, isCharging = false, nowMillis)
-
         /** The packet as the engine has it right now, before [ChargeHoldStore] fills in held values. */
         internal fun livePacket(engine: PollingEngine, isCharging: Boolean): EvTelemetryPacket {
             val preset = engine.activePresetState.value
@@ -262,6 +256,7 @@ class EvTelemetryBroadcastService : Service() {
                 isCharging = isCharging,
                 nowMillis = System.currentTimeMillis(),
                 sensorValues = engine.sensorValues(),
+                fuel = engine.fuelReadings.value,
             )
         }
 
@@ -274,41 +269,59 @@ class EvTelemetryBroadcastService : Service() {
             isCharging: Boolean,
             nowMillis: Long,
             sensorValues: Map<String, DecodedValue> = emptyMap(),
+            fuel: FuelReadings = FuelReadings(),
         ): EvTelemetryPacket {
             fun entry(c: List<String>) = resolveRow(rowNames, c)?.let { values[it] }
             fun read(c: List<String>) = entry(c)?.value
+            // A hybrid's own PID file may well have battery rows; they aren't a drive battery to plan with.
+            fun ev(c: List<String>) = if (profile.isIce) null else read(c)
+            fun ice(c: List<String>) = if (profile.isIce) read(c) else null
             fun Double?.f() = this?.toFloat() ?: Float.NaN
             val newest = values.values.maxOfOrNull { it.timestampMillis }
             val fresh = adapterConnected && newest != null && nowMillis - newest < STALE_AFTER_MS
-            val instant = values["Instant Efficiency"]?.takeIf { it.unit == "mi/kWh" }?.value
+            val instant = values["Instant Efficiency"]?.takeIf { !profile.isIce && it.unit == "mi/kWh" }?.value
+            val burn = fuel.takeIf { profile.isIce } ?: FuelReadings()
             return EvTelemetryPacket(
                 timestampMs = newest ?: nowMillis,
                 vehicleProfileId = presetId,
                 obdConnected = fresh,
-                socPercent = read(profile.roles.soc).f(),
+                socPercent = ev(profile.roles.soc).f(),
                 currentEfficiencyWhPerKm = whPerKm(instant),
-                tripEfficiencyWhPerKm = whPerKm(values["Trip Efficiency"]?.value),
-                packMinTempCelsius = read(profile.roles.packMinTemp).f(),
-                isCharging = isCharging,
-                inputPowerKw = read(profile.roles.packPower)?.let(profile::chargeCurrent).f(),
-                cumulativeDischargedKwh = read(profile.roles.energyDischarged) ?: Double.NaN,
-                cumulativeRegenKwh = read(profile.roles.energyCharged) ?: Double.NaN,
+                tripEfficiencyWhPerKm = whPerKm(values["Trip Efficiency"]?.takeIf { !profile.isIce }?.value),
+                packMinTempCelsius = ev(profile.roles.packMinTemp).f(),
+                isCharging = isCharging && !profile.isIce,
+                inputPowerKw = ev(profile.roles.packPower)?.let(profile::chargeCurrent).f(),
+                cumulativeDischargedKwh = ev(profile.roles.energyDischarged) ?: Double.NaN,
+                cumulativeRegenKwh = ev(profile.roles.energyCharged) ?: Double.NaN,
                 ambientTempCelsius = read(profile.roles.ambientTemp).f(),
                 cabinTempCelsius = read(profile.roles.cabinTemp).f(),
                 cabinHumidityPercent = read(profile.roles.cabinHumidity).f(),
                 vehicleSpeedKph = entry(profile.roles.speed)?.let { toKm(it.value, it.unit) }.f(),
                 odometerKm = entry(profile.roles.odometer)?.let { toKm(it.value, it.unit) } ?: Double.NaN,
-                packMaxTempCelsius = read(profile.roles.packMaxTemp).f(),
-                packVoltage = read(profile.roles.packVoltage).f(),
-                stateOfHealthPercent = read(profile.roles.stateOfHealth).f(),
-                remainingEnergyKwh = read(profile.roles.remainingEnergy).f(),
-                maxChargePowerKw = read(profile.roles.maxChargePower).f(),
-                chargePort = chargePort(read(profile.roles.acChargePort), read(profile.roles.dcChargePort)),
-                cabinHeaterPowerKw = read(profile.roles.cabinHeaterPower).f(),
-                requestedChargeCurrentA = read(profile.roles.requestedChargeCurrent).f(),
-                requestedChargePowerKw = read(profile.roles.requestedChargePower).f(),
+                packMaxTempCelsius = ev(profile.roles.packMaxTemp).f(),
+                packVoltage = ev(profile.roles.packVoltage).f(),
+                stateOfHealthPercent = ev(profile.roles.stateOfHealth).f(),
+                remainingEnergyKwh = ev(profile.roles.remainingEnergy).f(),
+                maxChargePowerKw = ev(profile.roles.maxChargePower).f(),
+                chargePort = chargePort(ev(profile.roles.acChargePort), ev(profile.roles.dcChargePort)),
+                cabinHeaterPowerKw = ev(profile.roles.cabinHeaterPower).f(),
+                requestedChargeCurrentA = ev(profile.roles.requestedChargeCurrent).f(),
+                requestedChargePowerKw = ev(profile.roles.requestedChargePower).f(),
                 sensorValues = sensorValues.mapValues { it.value.value.toFloat() },
                 sensorUnits = sensorValues.mapValues { it.value.unit },
+                powertrain = if (profile.isIce) EvTelemetryPacket.POWERTRAIN_ICE else EvTelemetryPacket.POWERTRAIN_EV,
+                fuelType = when (profile.fuelType) {
+                    VehicleProfile.FuelType.GASOLINE -> EvTelemetryPacket.FUEL_GASOLINE
+                    VehicleProfile.FuelType.DIESEL -> EvTelemetryPacket.FUEL_DIESEL
+                },
+                fuelLevelPercent = ice(profile.roles.fuelLevel).f(),
+                fuelRateLitersPerHour = burn.litersPerHour.f(),
+                currentFuelEconomyLPer100Km = burn.instantLPer100Km.f(),
+                tripFuelEconomyLPer100Km = burn.tripLPer100Km.f(),
+                cumulativeFuelUsedLiters = burn.cumulativeLiters ?: Double.NaN,
+                coolantTempCelsius = ice(profile.roles.coolantTemp).f(),
+                oilTempCelsius = ice(profile.roles.oilTemp).f(),
+                transTempCelsius = ice(profile.roles.transTemp).f(),
             )
         }
 
