@@ -385,10 +385,12 @@ class PollingEngineTest {
         val asleep = FakeObdTransport() // in range, but its car says nothing
         val factory = GarageFactory(mapOf("EV2|BLE" to asleep, "VAN|CLASSIC" to van))
         val connected = mutableListOf<String>()
+        val setUp = mutableListOf<String>()
         lateinit var engine: PollingEngine
         engine = PollingEngine(
             factory, backgroundScope, timeProvider = { testScheduler.currentTime },
             onConnecting = { key ->
+                setUp += key
                 val ice = key.startsWith("VAN")
                 engine.setVehicleProfile(VehicleProfile(powertrain = if (ice) VehicleProfile.Powertrain.ICE else VehicleProfile.Powertrain.EV))
                 engine.setActivePreset(if (ice) gas else testPreset())
@@ -400,6 +402,7 @@ class PollingEngineTest {
 
         assertEquals(listOf("EV1|BLE", "EV2|BLE", "VAN|CLASSIC"), factory.tried)
         assertEquals(listOf("VAN|CLASSIC"), connected)
+        assertEquals("a car that isn't in range must not replace the current one", listOf("EV2|BLE", "VAN|CLASSIC"), setUp)
         assertEquals("VAN|CLASSIC", engine.adapterKey.value)
         assertEquals("VAN", van.connectedAddress)
         assertTrue("ATSP6" in asleep.sentCommands && "ATSP0" in van.sentCommands)

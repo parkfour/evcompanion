@@ -3,6 +3,9 @@ package com.evcompanion.core.adapters
 import com.evcompanion.core.debug.DebugFileLogger
 import com.evcompanion.core.obd.ReplayObdTransport
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -29,6 +32,8 @@ interface CarSetupSwitch {
     /** What picking [presetId] in Settings would give, with any profile and dashboard imported for it. */
     suspend fun forPreset(presetId: String): CarSetup
 
+    fun isIce(setup: CarSetup): Boolean
+
     /** Returns once polling actually uses [setup] - a data check against the previous car's PIDs would mislead. */
     suspend fun apply(setup: CarSetup)
 }
@@ -43,10 +48,10 @@ data class NewAdapter(
 )
 
 /**
- * Ties adapters to cars. While a connection to an adapter is running (its "session"), the app uses
- * that adapter's setup, and changes to the preset, profile or dashboard are saved back to it.
- * Outside a session such changes only affect what the next *new* adapter starts from - otherwise
- * picking a preset for a second car would quietly rebind the first one's adapter.
+ * Ties adapters to cars. From the moment an adapter's link opens (its "session"), the app uses that
+ * adapter's setup, and changes to the preset, profile or dashboard are saved back to it. Outside a
+ * session they go to the only saved adapter, if there is just one and they fit it (see
+ * [setupChanged]); otherwise they only affect what the next *new* adapter starts from.
  */
 class AdapterGarage(
     private val store: AdapterStore,
@@ -57,7 +62,10 @@ class AdapterGarage(
     val adapters: Flow<List<SavedAdapter>> = store.stored.map { SavedAdapters.mostRecentFirst(it.adapters.orEmpty()) }
 
     private val mutex = Mutex()
-    private var sessionKey: String? = null
+    private val _sessionKey = MutableStateFlow<String?>(null)
+    /** The adapter whose setup is in use and gets the changes; stays set after a lost link. */
+    val session: StateFlow<String?> = _sessionKey.asStateFlow()
+    private var sessionKey: String? by _sessionKey::value
     private var pending: NewAdapter? = null
 
     /** Moves the one adapter older versions remembered into the list, bound to the setup in use. */
@@ -88,7 +96,7 @@ class AdapterGarage(
         sessionKey = null
     }
 
-    /** The engine is about to try [key]: put its car's setup in place first. */
+    /** The link to [key] is open: put its car's setup in place before anything is asked. */
     suspend fun connecting(key: String) = mutex.withLock {
         if (key == sessionKey) return@withLock
         sessionKey = null
@@ -119,10 +127,15 @@ class AdapterGarage(
         if (new != null) pending = null
     }
 
-    /** The user changed the preset, profile or dashboard. */
+    /**
+     * The user changed the preset, profile or dashboard. With one car saved and none connected
+     * the change is meant for that car - unless it is for the other kind of car, which means they
+     * are getting ready to add a second one.
+     */
     suspend fun setupChanged() = mutex.withLock {
-        val key = sessionKey ?: return@withLock
         val setup = switch.current()
+        val key = sessionKey ?: store.stored.first().adapters?.singleOrNull()
+            ?.takeIf { pending == null && switch.isIce(it.setup) == switch.isIce(setup) }?.key ?: return@withLock
         updateAdapter(key) { it.copy(setup = setup) }
     }
 

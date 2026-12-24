@@ -70,7 +70,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
     val savedCars by viewModel.savedCars.collectAsState()
     val vehicleProfile by viewModel.vehicleProfile.collectAsState()
     val isIce = vehicleProfile.isIce
-    val adapterKey by viewModel.adapterKey.collectAsState()
+    val setupSession by viewModel.setupSession.collectAsState()
     val activeId by viewModel.activePresetId.collectAsState()
     val compatibilityReport by viewModel.compatibilityReport.collectAsState()
     val isDownloading by viewModel.isDownloadingPreset.collectAsState()
@@ -291,7 +291,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                             },
                         )
                     }
-                    SetupTargetNote(connectionState, savedCars, adapterKey)
+                    SetupTargetNote(savedCars, setupSession, vehicleProfile.isIce)
 
                     // Dynamic Compatibility & Sensor Report Card
                     compatibilityReport?.let { report ->
@@ -870,14 +870,15 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
 
 /** Which saved car, if any, the choices on this screen are being saved to. */
 @Composable
-private fun SetupTargetNote(state: ObdConnectionState, savedCars: List<SavedCar>?, adapterKey: String?) {
+private fun SetupTargetNote(savedCars: List<SavedCar>?, session: String?, isIce: Boolean) {
     if (savedCars.isNullOrEmpty()) return
-    val car = savedCars.firstOrNull { it.key == adapterKey }?.takeIf { state !is ObdConnectionState.Disconnected }
+    // Same rule as AdapterGarage.setupChanged.
+    val car = if (session != null) savedCars.firstOrNull { it.key == session } else savedCars.singleOrNull()?.takeIf { it.isIce == isIce }
     Text(
         if (car != null) {
             "Changes here are saved to ${car.name}."
         } else {
-            "No car connected: saved cars keep their own setup. To give one the setup chosen here, tap Edit on it in the Connect tab."
+            "Saved cars keep their own setup and return to it when they connect. To give one the setup and imported files chosen here, tap Edit on it in the Connect tab first."
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

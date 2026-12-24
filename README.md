@@ -104,7 +104,9 @@ Phone app:
    Xiaomi thermometers on custom firmware...). Their values are named `<label> <quantity>`
    (e.g. `BM6 Voltage`, `Ruuvi Pressure`), usable in tiles and in calculated PIDs.
 3. In the **Settings** tab, choose the vehicle preset and Android Auto theme. While a car is
-   connected, preset, profile and dashboard changes are saved to that car. The compatibility card
+   connected, preset, profile and dashboard changes are saved to that car. With only
+   one car saved, changes made while disconnected are saved to it too; with several, tap **Edit** on
+   a saved car to give it the setup chosen here. The compatibility card
    under the picker lists dashboard tiles the preset can't fill and extra sensors it offers;
    **Use tailored vehicle layout** (when shown) swaps in that car's bundled dashboard.
 4. Open Car Companion from the Android Auto launcher in the car. Install it from the Play track

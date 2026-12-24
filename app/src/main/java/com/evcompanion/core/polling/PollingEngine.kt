@@ -145,6 +145,9 @@ class PollingEngine(
     /** The adapter connected to, or being tried. */
     val adapterKey: StateFlow<String?> = _adapterKey.asStateFlow()
 
+    /** The adapter whose car the trip, trouble codes and readings belong to. */
+    private var carKey: String? = null
+
     /** Android Auto is connected: [connect] then keeps trying instead of giving up - set by AppContainer. */
     @Volatile
     var carConnected = false
@@ -324,17 +327,10 @@ class PollingEngine(
         transport = null
         driver = null
         _connectionState.value = ObdConnectionState.Connecting
-        if (_adapterKey.value != key) startCar(key)
-        // Puts this adapter's preset, profile and dashboard in place - before anything is asked.
-        onConnecting(key)
+        _adapterKey.value = key
 
         val newTransport = transportFactory.create(key)
         transport = newTransport
-        val newDriver = Elm327Driver(newTransport).also(::applyEcuLinks)
-        connectionForwardingJob = scope.launch {
-            newTransport.connectionState.collect { _connectionState.value = it }
-        }
-
         val address = AdapterKey.address(key)
         if (bounded) {
             withTimeoutOrNull(CONNECT_TIMEOUT_MILLIS) { newTransport.connect(address); true }
@@ -342,6 +338,15 @@ class PollingEngine(
         } else {
             newTransport.connect(address)
         }
+        // Only now is it certain which car this is: one that is merely being looked for must not
+        // cost the current one its trip or its dashboard.
+        if (carKey != key) startCar(key)
+        // Puts this adapter's preset, profile and dashboard in place - before anything is asked.
+        onConnecting(key)
+        connectionForwardingJob = scope.launch {
+            newTransport.connectionState.collect { _connectionState.value = it }
+        }
+        val newDriver = Elm327Driver(newTransport).also(::applyEcuLinks)
         newDriver.initialize()
         driver = newDriver.also(::applyEcuLinks) // the profile may have changed meanwhile
         ensurePolling()
@@ -356,7 +361,7 @@ class PollingEngine(
 
     /** Another adapter means another car: nothing measured on the last one may carry over. */
     private suspend fun startCar(key: String) {
-        _adapterKey.value = key
+        carKey = key
         resetCarState()
         lock.withLock {
             lastKnownRaw.clear()

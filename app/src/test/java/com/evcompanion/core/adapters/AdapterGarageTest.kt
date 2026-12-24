@@ -27,6 +27,7 @@ class AdapterGarageTest {
         override suspend fun current() = setup
         val imported = mutableMapOf<String, String>()
         override suspend fun forPreset(presetId: String) = if (presetId == setup.presetId) setup else CarSetup(presetId, imported[presetId])
+        override fun isIce(setup: CarSetup) = setup.presetId.startsWith("generic_obd2")
         override suspend fun apply(setup: CarSetup) {
             applied += setup.presetId
             this.setup = setup
@@ -125,7 +126,7 @@ class AdapterGarageTest {
         assertEquals(switch.setup, garage.adapters.first().single().setup)
 
         garage.sessionEnded()
-        switch.setup = CarSetup("generic_obd2_gas")
+        switch.setup = CarSetup("generic_obd2_gas") // getting ready for a second car
         garage.setupChanged()
         assertEquals("kia_ev6_awd_77kwh", garage.adapters.first().single().setup.presetId)
         garage.useCurrentSetup(key)
@@ -153,6 +154,23 @@ class AdapterGarageTest {
         garage.prepareNew(NewAdapter(address(1), CLASSIC, null, null, "user_my_van"))
         garage.connect(AdapterKey.of(address(1), CLASSIC))
         assertEquals("""{"powertrain":"ice"}""", garage.adapters.first().single().setup.profileJson)
+    }
+
+    @Test
+    fun `with one saved car, changes made at home are kept for it`() = runTest {
+        val garage = garage(FakeStore(StoredAdapters(listOf(adapter(1)))))
+        switch.setup = CarSetup("p1", dashboardJson = "{}")
+        garage.setupChanged()
+        garage.connect(AdapterKey.of(address(1), CLASSIC))
+        assertEquals("{}", switch.setup.dashboardJson)
+    }
+
+    @Test
+    fun `with several saved cars, changes made at home change none of them`() = runTest {
+        val garage = garage(FakeStore(StoredAdapters(listOf(adapter(1), adapter(2)))))
+        switch.setup = CarSetup("p1", dashboardJson = "{}")
+        garage.setupChanged()
+        assertEquals(listOf(null, null), garage.adapters.first().map { it.setup.dashboardJson })
     }
 
     @Test

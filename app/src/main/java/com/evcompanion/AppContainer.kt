@@ -42,8 +42,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import com.evcompanion.core.vehicle.VehicleProfile.FuelType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
@@ -97,17 +99,29 @@ class AppContainer(private val context: Context) {
         override suspend fun current(): CarSetup =
             forPreset(presetRepository.activePresetId.first() ?: PresetRepository.DEFAULT_PRESET_ID)
 
-        override suspend fun forPreset(presetId: String): CarSetup = CarSetup(
-            presetId,
-            vehicleProfileRepository.importedText(presetId),
-            dashboardConfigRepository.overrideText(vehicleProfileRepository.load(presetId).isIce),
-        )
+        override suspend fun forPreset(presetId: String): CarSetup = withContext(Dispatchers.IO) {
+            CarSetup(
+                presetId,
+                vehicleProfileRepository.importedText(presetId),
+                dashboardConfigRepository.overrideText(vehicleProfileRepository.load(presetId).isIce),
+            )
+        }
 
-        override suspend fun apply(setup: CarSetup) {
+        override fun isIce(setup: CarSetup): Boolean = vehicleProfileRepository.load(setup).isIce
+
+        override suspend fun apply(setup: CarSetup): Unit = withContext(Dispatchers.IO) {
             if (presetRepository.presets.value.isEmpty()) presetRepository.reload()
             if (presetRepository.presets.value.none { it.id == setup.presetId }) {
-                DebugFileLogger.w(TAG, "Preset '${setup.presetId}' is gone - staying on the current one")
-                return
+                // Never the previous car's: that could be the wrong kind of car altogether.
+                val profile = vehicleProfileRepository.load(setup)
+                val generic = when {
+                    !profile.isIce -> "generic_ev"
+                    profile.fuelType == FuelType.DIESEL -> "generic_obd2_diesel"
+                    else -> "generic_obd2_gas"
+                }
+                DebugFileLogger.w(TAG, "Preset '${setup.presetId}' is gone - using $generic")
+                if (generic != setup.presetId) apply(forPreset(generic))
+                return@withContext
             }
             vehicleProfileRepository.setImported(setup.presetId, setup.profileJson)
             dashboardConfigRepository.setOverrideText(vehicleProfileRepository.load(setup).isIce, setup.dashboardJson)
@@ -116,6 +130,7 @@ class AppContainer(private val context: Context) {
             withTimeoutOrNull(SETUP_TIMEOUT_MILLIS) {
                 setupInUse.first { it != null && it.first == setup.presetId && it.second >= version }
             } ?: DebugFileLogger.w(TAG, "Setup for '${setup.presetId}' not in use after ${SETUP_TIMEOUT_MILLIS}ms")
+            Unit
         }
     }
 
@@ -131,11 +146,23 @@ class AppContainer(private val context: Context) {
         adapterGarage.setupChanged()
     }
 
-    /** Connects to an adapter for the first time, for a car using [presetId]. */
-    suspend fun connectNew(address: String, bluetoothName: String?, label: String?, presetId: String) {
+    /** Connects to an adapter for the first time, for a car using [presetId] (null: the one in use). Goes on if the screen closes. */
+    fun connectNew(address: String, bluetoothName: String?, label: String?, presetId: String?): Job = appScope.launch {
         val transport = transportFactory.transportOf(address)
-        adapterGarage.prepareNew(NewAdapter(address, transport, bluetoothName, label, presetId))
+        val preset = presetId ?: presetRepository.activePresetId.first() ?: PresetRepository.DEFAULT_PRESET_ID
+        adapterGarage.prepareNew(NewAdapter(address, transport, bluetoothName, label, preset))
         ObdPollingService.start(context, listOf(AdapterKey.of(address, transport)))
+    }
+
+    /**
+     * Forgets a saved adapter, ending its connection first - and waiting for that, or a connection
+     * just succeeding would save it again. Unlike Disconnect, the other cars still connect by themselves.
+     */
+    suspend fun forgetAdapter(key: String) {
+        val inUse = pollingEngine.adapterKey.value == key && pollingEngine.connectionState.value !is ObdConnectionState.Disconnected
+        if (inUse) pollingEngine.disconnect()
+        adapterGarage.forget(key)
+        if (inUse) ObdPollingService.stop(context, pause = false)
     }
 
     init {
@@ -191,7 +218,7 @@ class AppContainer(private val context: Context) {
         // planner closed must not leave it the last SoC from whenever the planner was last open.
         appScope.launch {
             while (true) {
-                if (!pollingEngine.vehicleProfile.value.isIce) chargeHoldStore.apply(EvTelemetryBroadcastService.livePacket(pollingEngine, isCharging = false))
+                if (!pollingEngine.vehicleProfile.value.isIce) chargeHoldStore.apply(EvTelemetryBroadcastService.livePacket(pollingEngine, isCharging = false), adapterGarage.session.value)
                 delay(EvTelemetryBroadcastService.BROADCAST_INTERVAL_MS)
             }
         }
@@ -204,6 +231,8 @@ class AppContainer(private val context: Context) {
      */
     fun reconnectIfPermitted(waitForCar: Boolean = false): Job? {
         if (!ObdPollingService.hasBluetoothPermission(context)) return null
+        // Between two tries the state is Error too: don't cut off a first connection to a new adapter.
+        if (pollingEngine.isConnecting) return null
         // Error = the last attempt gave up (adapter asleep after the previous drive): try again.
         val state = pollingEngine.connectionState.value
         if (state !is ObdConnectionState.Disconnected && state !is ObdConnectionState.Error) return null

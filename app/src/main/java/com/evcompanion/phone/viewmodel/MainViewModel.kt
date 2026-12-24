@@ -67,6 +67,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.flowOn(kotlinx.coroutines.Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     /** The adapter connected to or being tried. */
     val adapterKey: StateFlow<String?> = container.pollingEngine.adapterKey
+    /** The adapter that setup changes are saved to - see AdapterGarage. */
+    val setupSession: StateFlow<String?> = container.adapterGarage.session
     val vehicleProfile: StateFlow<com.evcompanion.core.vehicle.VehicleProfile> = container.pollingEngine.vehicleProfile
     val values: StateFlow<Map<String, DecodedValue>> = container.pollingEngine.values
 
@@ -113,7 +115,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** First connection to an adapter; [replacing] is the saved one that makes room for it. */
     fun connectNew(address: String, bluetoothName: String?, label: String?, presetId: String, replacing: String? = null) =
         viewModelScope.launch {
-            replacing?.let { container.adapterGarage.forget(it) }
+            replacing?.let { container.forgetAdapter(it) }
             container.connectNew(address, bluetoothName, label?.trim()?.ifBlank { null }, presetId)
         }
 
@@ -128,8 +130,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Also disconnects when it is the one in use. */
     fun forgetSavedCar(key: String) = viewModelScope.launch {
-        if (adapterKey.value == key && connectionState.value !is ObdConnectionState.Disconnected) disconnect()
-        container.adapterGarage.forget(key)
+        container.forgetAdapter(key)
     }
 
     fun disconnect() {

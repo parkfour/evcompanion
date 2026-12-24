@@ -199,7 +199,7 @@ class EvTelemetryBroadcastService : Service() {
         if (engine.vehicleProfile.value.isIce) {
             notConnectedPacket(System.currentTimeMillis())
         } else {
-            (application as App).container.chargeHoldStore.apply(livePacket(engine, chargingDetector.isCharging))
+            (application as App).container.run { chargeHoldStore.apply(livePacket(engine, chargingDetector.isCharging), adapterGarage.session.value) }
         }
 
     private fun broadcast(packet: EvTelemetryPacket) {

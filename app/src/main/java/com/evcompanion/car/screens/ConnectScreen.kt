@@ -13,8 +13,6 @@ import androidx.lifecycle.lifecycleScope
 import com.evcompanion.AppContainer
 import com.evcompanion.core.adapters.SavedAdapter
 import com.evcompanion.core.adapters.SavedAdapters
-import com.evcompanion.core.preset.PresetRepository
-import kotlinx.coroutines.flow.first
 import com.evcompanion.core.bluetooth.BondedDevice
 import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.polling.ObdPollingService
@@ -108,8 +106,7 @@ class ConnectScreen(carContext: CarContext, private val container: AppContainer)
                         } else {
                             // Naming it and picking its preset is a phone job; here it gets the one in use.
                             connect(device.address) {
-                                val presetId = container.presetRepository.activePresetId.first() ?: PresetRepository.DEFAULT_PRESET_ID
-                                container.connectNew(device.address, device.name, label = null, presetId = presetId)
+                                container.connectNew(device.address, device.name, label = null, presetId = null).join()
                             }
                         }
                     }

@@ -15,22 +15,25 @@ internal data class ChargeHold(
     val values: Map<String, Double> = emptyMap(),
     private val liveKeys: Set<String> = emptySet(),
     private val freshSinceMs: Long? = null,
+    /** Tells two cars with the same preset apart; null when not known (yet). */
+    val adapterKey: String? = null,
 ) {
 
     /** The packet with held values filled in, and the hold updated from it. */
-    fun apply(packet: EvTelemetryPacket): Pair<EvTelemetryPacket, ChargeHold> {
-        val sameCar = packet.vehicleProfileId == presetId
+    fun apply(packet: EvTelemetryPacket, adapter: String? = null): Pair<EvTelemetryPacket, ChargeHold> {
+        val sameCar = packet.vehicleProfileId == presetId && (adapter == null || adapterKey == null || adapter == adapterKey)
+        val key = adapter ?: adapterKey?.takeIf { sameCar }
         val held = if (sameCar) values else emptyMap() // other car: start over
         val live = FIELDS.mapValues { (_, f) -> f.get(packet) }.filter { (k, v) -> v.isFinite() && plausible(k, v) }
         if (!packet.obdConnected) {
             val out = (live + held).entries.fold(packet) { p, (k, v) -> FIELDS.getValue(k).set(p, v) }
-            return out to ChargeHold(packet.vehicleProfileId, held)
+            return out to ChargeHold(packet.vehicleProfileId, held, adapterKey = key)
         }
         val since = freshSinceMs?.takeIf { sameCar } ?: packet.timestampMs
         val seen = (if (sameCar) liveKeys else emptySet()) + live.keys
         val complete = seen.containsAll(held.keys) || packet.timestampMs - since >= LIVE_WAIT_MS
         val out = (held + live).entries.fold(packet.copy(obdConnected = complete)) { p, (k, v) -> FIELDS.getValue(k).set(p, v) }
-        return out to ChargeHold(packet.vehicleProfileId, held + live, seen, since)
+        return out to ChargeHold(packet.vehicleProfileId, held + live, seen, since, key)
     }
 
     private class Field(val get: (EvTelemetryPacket) -> Double, val set: (EvTelemetryPacket, Double) -> EvTelemetryPacket)
@@ -68,17 +71,18 @@ internal class ChargeHoldStore(context: android.content.Context) {
     private var hold: ChargeHold? = null
 
     @Synchronized
-    fun apply(packet: EvTelemetryPacket): EvTelemetryPacket {
+    fun apply(packet: EvTelemetryPacket, adapter: String?): EvTelemetryPacket {
         // No preset yet (process just started): a blank id would read as "another car" and wipe the hold.
         if (packet.vehicleProfileId.isBlank()) return packet
         val before = hold ?: ChargeHold(
             prefs.getString(KEY_PRESET, "").orEmpty(),
             prefs.all.filterKeys { it != KEY_PRESET }.mapNotNull { (k, v) -> (v as? Long)?.let { k to Double.fromBits(it) } }.toMap(),
+            adapterKey = prefs.getString(KEY_ADAPTER, null),
         )
-        val (out, after) = before.apply(packet)
+        val (out, after) = before.apply(packet, adapter)
         hold = after
-        if (after.values != before.values || after.presetId != before.presetId) {
-            prefs.edit().clear().putString(KEY_PRESET, after.presetId)
+        if (after.values != before.values || after.presetId != before.presetId || after.adapterKey != before.adapterKey) {
+            prefs.edit().clear().putString(KEY_PRESET, after.presetId).putString(KEY_ADAPTER, after.adapterKey)
                 .apply { after.values.forEach { (k, v) -> putLong(k, v.toRawBits()) } }.apply()
         }
         return out
@@ -86,5 +90,6 @@ internal class ChargeHoldStore(context: android.content.Context) {
 
     private companion object {
         const val KEY_PRESET = "presetId"
+        const val KEY_ADAPTER = "adapterKey"
     }
 }

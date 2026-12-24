@@ -66,7 +66,7 @@ class ObdPollingService : Service() {
             ACTION_DISCONNECT -> {
                 waitForCarJob?.cancel()
                 serviceScope.launch {
-                    container.adapterGarage.setPaused(true)
+                    if (intent.getBooleanExtra(EXTRA_PAUSE, true)) container.adapterGarage.setPaused(true)
                     shutDown()
                 }
             }
@@ -143,6 +143,7 @@ class ObdPollingService : Service() {
         private const val ACTION_DISCONNECT = "com.evcompanion.action.DISCONNECT"
         private const val EXTRA_ADAPTER_KEYS = "adapter_keys"
         private const val EXTRA_WAIT_FOR_CAR = "wait_for_car"
+        private const val EXTRA_PAUSE = "pause"
         private const val WAIT_FOR_CAR_MILLIS = 2 * 60_000L
 
         private fun statusText(state: ObdConnectionState): String = when (state) {
@@ -182,8 +183,9 @@ class ObdPollingService : Service() {
             }
         }
 
-        fun stop(context: Context) {
-            val intent = Intent(context, ObdPollingService::class.java).setAction(ACTION_DISCONNECT)
+        /** [pause]: also no automatic reconnecting until the user connects again. */
+        fun stop(context: Context, pause: Boolean = true) {
+            val intent = Intent(context, ObdPollingService::class.java).setAction(ACTION_DISCONNECT).putExtra(EXTRA_PAUSE, pause)
             context.startService(intent)
         }
     }
