@@ -13,6 +13,12 @@ import com.evcompanion.core.poi.EvCharger
  */
 data class VehicleProfile(
     val name: String = "Generic",
+    /** Decides which half of the app applies: charging, chargers and the planner, or fuel and gas stations. */
+    val powertrain: Powertrain = Powertrain.EV,
+    /** What an ICE car burns - picks the fuel-economy maths and which stations are listed. */
+    val fuelType: FuelType = FuelType.GASOLINE,
+    /** ICE: at or below this fuel level the car counts as low on fuel. */
+    val lowFuelThresholdPct: Double = 15.0,
     val roles: Roles = Roles(),
     /** True when the BMS reports discharge (driving) current as positive, charge as negative. */
     val packCurrentPositiveIsDischarge: Boolean = true,
@@ -20,6 +26,12 @@ data class VehicleProfile(
     val ecus: List<Ecu> = emptyList(),
     val chargerLimits: ChargerLimits = ChargerLimits(),
 ) {
+    enum class Powertrain { EV, ICE }
+
+    enum class FuelType { GASOLINE, DIESEL }
+
+    val isIce: Boolean get() = powertrain == Powertrain.ICE
+
     /**
      * What this car can actually draw from a charger, so the nearby-charger list shows real
      * speeds (a 250 kW Tesla Supercharger gives an IONIQ 5 about 96 kW) and hides sites it
@@ -86,6 +98,22 @@ data class VehicleProfile(
         /** What the BMS asks the charger for: amps, and amps x pack voltage in kW. */
         val requestedChargeCurrent: List<String> = listOf("Requested Charge Current"),
         val requestedChargePower: List<String> = listOf("Requested Charge Power"),
+        // Combustion engines (powertrain "ice"); unused on EVs.
+        val rpm: List<String> = listOf("Engine RPM"),
+        val fuelLevel: List<String> = listOf("Fuel Level"),
+        /** Mass air flow, g/s - the fuel-economy fallback when [fuelRate] isn't there. */
+        val maf: List<String> = listOf("Mass Air Flow"),
+        /** Measured fuel burn, L/h. */
+        val fuelRate: List<String> = listOf("Engine Fuel Rate"),
+        /** Commanded air-fuel equivalence ratio (lambda) - a diesel's MAF is meaningless without it. */
+        val lambda: List<String> = listOf("Commanded Air-Fuel Ratio"),
+        val coolantTemp: List<String> = listOf("Engine Coolant Temperature"),
+        val oilTemp: List<String> = listOf("Engine Oil Temperature"),
+        val transTemp: List<String> = listOf("Transmission Temperature", "Transmission Fluid Temperature"),
+        val intakeTemp: List<String> = listOf("Intake Air Temperature"),
+        val boostOrMap: List<String> = listOf("Boost Pressure", "Intake Manifold Pressure"),
+        val barometricPressure: List<String> = listOf("Barometric Pressure"),
+        val batteryVoltage: List<String> = listOf("Control Module Voltage"),
     )
 
     data class ChargingDetection(

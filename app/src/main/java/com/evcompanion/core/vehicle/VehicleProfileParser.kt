@@ -22,6 +22,9 @@ object VehicleProfileParser {
         val defaults = VehicleProfile()
         val profile = VehicleProfile(
             name = root.optString("name", defaults.name),
+            powertrain = parseEnum(root, "powertrain", defaults.powertrain, warnings),
+            fuelType = parseEnum(root, "fuelType", defaults.fuelType, warnings),
+            lowFuelThresholdPct = parsePercent(root, "lowFuelThresholdPct", defaults.lowFuelThresholdPct, warnings),
             roles = root.optJSONObject("roles")?.let { parseRoles(it, defaults.roles) } ?: defaults.roles,
             packCurrentPositiveIsDischarge = root.optBoolean("packCurrentPositiveIsDischarge", defaults.packCurrentPositiveIsDischarge),
             charging = root.optJSONObject("charging")?.let { c ->
@@ -35,6 +38,22 @@ object VehicleProfileParser {
             chargerLimits = root.optJSONObject("chargerLimits")?.let { parseChargerLimits(it, warnings) } ?: defaults.chargerLimits,
         )
         return ParseResult(profile, warnings)
+    }
+
+    /** Reads [key] as one of [T]'s names, in any case. */
+    private inline fun <reified T : Enum<T>> parseEnum(obj: JSONObject, key: String, default: T, warnings: MutableList<String>): T {
+        if (!obj.has(key)) return default
+        val text = obj.optString(key)
+        return enumValues<T>().firstOrNull { it.name.equals(text, ignoreCase = true) } ?: default.also {
+            warnings += "$key: \"$text\" is not one of ${enumValues<T>().joinToString { v -> v.name.lowercase() }}, using ${default.name.lowercase()}"
+        }
+    }
+
+    private fun parsePercent(obj: JSONObject, key: String, default: Double, warnings: MutableList<String>): Double {
+        if (!obj.has(key)) return default
+        return obj.optDouble(key).takeIf { it in 0.0..100.0 } ?: default.also {
+            warnings += "$key: must be a number from 0 to 100, using $default"
+        }
     }
 
     private fun parseChargerLimits(obj: JSONObject, warnings: MutableList<String>): VehicleProfile.ChargerLimits {
@@ -79,6 +98,18 @@ object VehicleProfileParser {
             cabinHeaterPower = names("cabinHeaterPower", d.cabinHeaterPower),
             requestedChargeCurrent = names("requestedChargeCurrent", d.requestedChargeCurrent),
             requestedChargePower = names("requestedChargePower", d.requestedChargePower),
+            rpm = names("rpm", d.rpm),
+            fuelLevel = names("fuelLevel", d.fuelLevel),
+            maf = names("maf", d.maf),
+            fuelRate = names("fuelRate", d.fuelRate),
+            lambda = names("lambda", d.lambda),
+            coolantTemp = names("coolantTemp", d.coolantTemp),
+            oilTemp = names("oilTemp", d.oilTemp),
+            transTemp = names("transTemp", d.transTemp),
+            intakeTemp = names("intakeTemp", d.intakeTemp),
+            boostOrMap = names("boostOrMap", d.boostOrMap),
+            barometricPressure = names("barometricPressure", d.barometricPressure),
+            batteryVoltage = names("batteryVoltage", d.batteryVoltage),
         )
     }
 

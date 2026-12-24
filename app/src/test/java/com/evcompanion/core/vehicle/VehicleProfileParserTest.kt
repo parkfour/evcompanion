@@ -96,4 +96,38 @@ class VehicleProfileParserTest {
         val p = VehicleProfile(packCurrentPositiveIsDischarge = false)
         assertEquals(50.0, p.chargeCurrent(50.0), 0.0)
     }
+
+    @Test
+    fun `a profile without a powertrain is an EV`() {
+        val p = VehicleProfileParser.parse("""{"name": "Old profile"}""").profile!!
+        assertEquals(VehicleProfile.Powertrain.EV, p.powertrain)
+        assertTrue(!p.isIce)
+        assertEquals(VehicleProfile.FuelType.GASOLINE, p.fuelType)
+        assertEquals(15.0, p.lowFuelThresholdPct, 0.0)
+    }
+
+    @Test
+    fun `reads the combustion fields and roles`() {
+        val result = VehicleProfileParser.parse(
+            """{"powertrain": "ice", "fuelType": "Diesel", "lowFuelThresholdPct": 20,
+                "roles": {"rpm": ["Tach"], "transTemp": ["ATF Temp"]}}""",
+        )
+        val p = result.profile!!
+        assertTrue(result.warnings.toString(), result.warnings.isEmpty())
+        assertTrue(p.isIce)
+        assertEquals(VehicleProfile.FuelType.DIESEL, p.fuelType)
+        assertEquals(20.0, p.lowFuelThresholdPct, 0.0)
+        assertEquals(listOf("Tach"), p.roles.rpm)
+        assertEquals(listOf("ATF Temp"), p.roles.transTemp)
+        assertEquals(VehicleProfile.Roles().fuelLevel, p.roles.fuelLevel)
+    }
+
+    @Test
+    fun `bad combustion fields warn and keep their defaults`() {
+        val result = VehicleProfileParser.parse("""{"powertrain": "steam", "fuelType": "coal", "lowFuelThresholdPct": 400}""")
+        assertEquals(3, result.warnings.size)
+        assertEquals(VehicleProfile.Powertrain.EV, result.profile!!.powertrain)
+        assertEquals(VehicleProfile.FuelType.GASOLINE, result.profile!!.fuelType)
+        assertEquals(15.0, result.profile!!.lowFuelThresholdPct, 0.0)
+    }
 }
