@@ -7,6 +7,7 @@ import com.evcompanion.core.efficiency.FuelReadings
 import com.evcompanion.core.efficiency.FuelUsedCounter
 import com.evcompanion.core.efficiency.FuelUsedStore
 import com.evcompanion.core.efficiency.TripEfficiencyTracker
+import com.evcompanion.core.obd.CarCheck
 import com.evcompanion.core.obd.Elm327Driver
 import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.obd.ObdTransport
@@ -184,6 +185,13 @@ class PollingEngine(
     private val fuelUsedCounter = FuelUsedCounter(fuelUsedStore)
     /** When the car last answered with a fuel rate or air flow - a held value must not keep burning fuel. */
     private var fuelReadAt: Long? = null
+    private var rpmReadAt: Long? = null
+    /** This car has given a usable fuel figure (a diesel's air flow alone doesn't). */
+    private var fuelMeasured = false
+
+    private val _carCheck = MutableStateFlow<CarCheck?>(null)
+    /** Which standard PIDs the connected combustion car has, and its fuel; null = not known. */
+    val carCheck: StateFlow<CarCheck?> = _carCheck.asStateFlow()
 
     private val _fuelReadings = MutableStateFlow(FuelReadings())
     /** A combustion car's fuel burn and consumption, for the telemetry packet. */
@@ -341,6 +349,7 @@ class PollingEngine(
         driver = null
         _connectionState.value = ObdConnectionState.Connecting
         _adapterKey.value = key
+        _carCheck.value = null
 
         val newTransport = transportFactory.create(key)
         transport = newTransport
@@ -361,6 +370,10 @@ class PollingEngine(
         }
         val newDriver = Elm327Driver(newTransport).also(::applyEcuLinks)
         newDriver.initialize()
+        if (newDriver.autoProtocol) {
+            _carCheck.value = CarCheck.run(newDriver)
+            DebugFileLogger.i(TAG, "Car check: ${_carCheck.value}")
+        }
         driver = newDriver.also(::applyEcuLinks) // the profile may have changed meanwhile
         ensurePolling()
 
@@ -377,6 +390,8 @@ class PollingEngine(
         carKey = key
         resetCarState()
         fuelReadAt = null
+        rpmReadAt = null
+        fuelMeasured = false
         fuelUsedCounter.start(key)
         _fuelReadings.value = FuelReadings(cumulativeLiters = fuelUsedCounter.total)
         lock.withLock {
@@ -419,6 +434,7 @@ class PollingEngine(
         transport = null
         driver = null
         _connectionState.value = ObdConnectionState.Disconnected
+        _carCheck.value = null
         lock.withLock {
             lastKnownRaw.clear()
             forgetPolls()
@@ -591,8 +607,18 @@ class PollingEngine(
      */
     private fun failureBackoffMillis(group: QueryGroup): Long {
         if (!_vehicleProfile.value.isIce || group in answeredGroups) return FAILURE_BACKOFF_MILLIS
+        if (isUnsupported(group)) return MAX_UNSUPPORTED_BACKOFF_MILLIS
         val failures = failuresInARow.merge(group, 1, Int::plus) ?: 1
         return (FAILURE_BACKOFF_MILLIS shl (failures - 1).coerceAtMost(10)).coerceAtMost(MAX_UNSUPPORTED_BACKOFF_MILLIS)
+    }
+
+    /** The car's own list leaves this PID out. It is still tried now and then, in case a module was asleep. */
+    private fun isUnsupported(group: QueryGroup): Boolean {
+        if (!_vehicleProfile.value.isIce) return false
+        val check = _carCheck.value ?: return false
+        val command = group.modeAndPid.removePrefix("0x").removePrefix("0X")
+        if (!group.header.isNullOrBlank() || command.length != 4 || !command.startsWith("01")) return false
+        return command.drop(2).toIntOrNull(16)?.let(check::lacks) == true
     }
 
     /**
@@ -609,7 +635,7 @@ class PollingEngine(
         val estimate = if (measured) emptyList() else {
             listOfNotNull(row(profile.roles.maf), row(profile.roles.lambda).takeIf { profile.fuelType == VehicleProfile.FuelType.DIESEL })
         }
-        return (listOfNotNull(row(profile.roles.speed), fuelRate) + estimate).toSet()
+        return (listOfNotNull(row(profile.roles.speed), row(profile.roles.rpm), fuelRate) + estimate).toSet()
     }
 
     private suspend fun pollLoop() {
@@ -644,7 +670,9 @@ class PollingEngine(
             }
 
             val now = timeProvider()
-            val dueGroups = activeGroups.filter { (group, _) -> now >= (nextPollAt[group] ?: 0L) }.keys
+            val dueGroups = activeGroups.filter { (group, _) ->
+                now >= nextPollAt.getOrPut(group) { if (isUnsupported(group)) now + MAX_UNSUPPORTED_BACKOFF_MILLIS else 0L }
+            }.keys
 
             if (dueGroups.isEmpty()) {
                 val nextDueTime = activeGroups.keys.minOfOrNull { nextPollAt[it] ?: 0L } ?: (now + 50L)
@@ -805,22 +833,30 @@ class PollingEngine(
     ): Map<String, DecodedValue> {
         val sources = listOfNotNull(findSnapshotEntry(all, profile.roles.fuelRate), findSnapshotEntry(all, profile.roles.maf))
         if (sources.any { it.key in polledNames }) fuelReadAt = now
-        val isFresh = fuelReadAt?.let { now - it <= FuelUsedCounter.MAX_GAP_MS } == true
-        val burn = if (!isFresh) null else FuelEconomyTracker.litersPerHour(
+        val rpm = findSnapshotEntry(all, profile.roles.rpm)
+        if (rpm != null && rpm.key in polledNames) rpmReadAt = now
+        fun isFresh(readAt: Long?) = readAt != null && now - readAt <= FuelUsedCounter.MAX_GAP_MS
+        val engineOff = rpm?.takeIf { isFresh(rpmReadAt) }?.let { it.value < ENGINE_RUNNING_RPM }
+        val measured = if (!isFresh(fuelReadAt)) null else FuelEconomyTracker.litersPerHour(
             fuelRate = findSnapshotValue(all, profile.roles.fuelRate),
             mafGramsPerSecond = findSnapshotValue(all, profile.roles.maf),
             lambda = findSnapshotValue(all, profile.roles.lambda),
             fuel = profile.fuelType,
         )
-        val trip = fuelEconomyTracker.update(speedMph, burn, now)
+        if (measured != null) fuelMeasured = true
+        // An engine that is off burns nothing - but a car that never reports fuel stays unknown.
+        val burn = if (engineOff == true && fuelMeasured) 0.0 else measured
+        val trip = fuelEconomyTracker.update(speedMph, measured, now, engineOff)
         fuelUsedCounter.update(burn, now)
-        _fuelReadings.value = FuelReadings(burn, trip.smoothedLPer100Km, trip.tripLPer100Km, fuelUsedCounter.total)
+        _fuelReadings.value = FuelReadings(burn, trip.smoothedLPer100Km.takeIf { burn != null }, trip.tripLPer100Km, fuelUsedCounter.total)
         return calculatedValues(
             now,
-            Triple("Instant Fuel Economy", "INSTANT", trip.instantMpg?.let { it to "mpg" }),
+            Triple("Instant Fuel Economy", "INSTANT", trip.instantMpg?.takeIf { burn != null }?.let { it to "mpg" }),
             Triple("Trip Fuel Economy", "TRIP AVG", trip.tripMpg?.let { it to "mpg" }),
             Triple("Trip Distance", "TRIP", trip.tripMiles to "mi"),
             Triple("Trip Fuel Used", "FUEL", trip.tripLiters?.let { it to "L" }),
+            Triple("Engine Off Distance", "EV DIST", trip.engineOffMiles?.let { it to "mi" }),
+            Triple("Engine Off Share", "EV SHARE", trip.engineOffPercent?.let { it to "%" }),
         )
     }
 
@@ -845,6 +881,8 @@ class PollingEngine(
         private const val MAX_UNSUPPORTED_BACKOFF_MILLIS = 5 * 60_000L
         /** Load, manifold pressure, RPM, mass air flow, throttle, fuel rate: worth more than one reading a second. */
         private val DYNAMIC_MODE_01_PIDS = setOf("0104", "010B", "010C", "0110", "0111", "015E")
+        /** Far below any idle speed. */
+        private const val ENGINE_RUNNING_RPM = 50.0
         private const val RECONNECT_AFTER_FAILED_CYCLES = 5
 
         /**

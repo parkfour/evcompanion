@@ -569,7 +569,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         lifecycleScope.launch {
             // Re-derives which PIDs to poll whenever the active preset (re)loads, since tile
             // values are looked up by name against it - see neededPidNames().
-            container.pollingEngine.activePresetState.collect { updateSubscriptionsForPage() }
+            // An imported profile can turn the hybrid tiles on without the preset changing.
+            combine(container.pollingEngine.activePresetState, container.pollingEngine.vehicleProfile.map { it.hybrid }.distinctUntilChanged(), ::Pair)
+                .collect { updateSubscriptionsForPage() }
         }
 
         lifecycleScope.launch {
@@ -930,8 +932,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private fun tilesForPage(cfg: DashboardConfig, pageIndex: Int): List<TileDef> =
         resolveTiles(cfg.pages.getOrNull(pageIndex)?.tiles ?: emptyList(), activeTileConditions())
 
-    private fun activeTileConditions(): Set<String> =
-        if (routeTripPacket != null) setOf(TileConditions.ROUTE_PLANNER) else emptySet()
+    private fun activeTileConditions(): Set<String> = setOfNotNull(
+        TileConditions.ROUTE_PLANNER.takeIf { routeTripPacket != null },
+        TileConditions.HYBRID.takeIf { container.pollingEngine.vehicleProfile.value.hybrid },
+    )
 
     private fun currentOrder(tiles: List<TileDef>): MutableList<Int> =
         orderByPage.getOrPut(page) { tiles.indices.toMutableList() }

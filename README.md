@@ -10,6 +10,8 @@ pedal, lights, and nearby DC chargers with one-tap navigation.
 - **Gas and diesel cars:** instant and trip fuel economy, fuel level, RPM, load, throttle,
 boost/vacuum, coolant and oil temperature, fuel trims, check-engine light, trouble-code scan and
 clear, and nearby gas stations with one-tap navigation.
+- **Hybrids (not plug-in):** all of the above plus the share of the drive with the engine off, and
+hybrid battery level, voltage and current where the car reports them.
 
 Up to ten adapters can be saved, each with its own car: connecting to one switches the preset,
 vehicle profile and dashboard to that car. Pages are laid out from a JSON config rather than
@@ -21,7 +23,7 @@ Built and tested against a Hyundai IONIQ 5 (AWD, 77.4 kWh pack). Presets (with v
 and, where the layout differs, tailored dashboards) also ship for the IONIQ 6, Kia EV6/EV9,
 Genesis GV60, Kona/Niro/Soul EV 64 kWh, Ford Mustang Mach-E and F-150 Lightning, VW ID.4, and a
 `generic_ev.csv` SAE preset, but PID coverage and formulas for every car other than the IONIQ 5
-are unverified. `generic_obd2_gas.csv` and `generic_obd2_diesel.csv` cover combustion cars with
+are unverified. `generic_obd2_gas.csv`, `generic_obd2_diesel.csv` and `generic_obd2_hybrid.csv` cover combustion cars with
 standard OBD-II PIDs only; no car supports all of them, and the missing ones show `--`.
 
 ## Screenshots
@@ -83,7 +85,11 @@ Phone app:
   `Diesel?`. OpenStreetMap has no prices. © OpenStreetMap contributors.
 - **Fuel economy** (`core.efficiency.FuelEconomyTracker`) - from the engine fuel rate (`015E`) when
   the car reports it, otherwise from mass air flow (`0110`): 14.7:1 for gasoline; for diesel only
-  together with the commanded air-fuel ratio (`0144`). Without those it shows `--`.
+  together with the commanded air-fuel ratio (`0144`). Without those it shows `--`. While the engine
+  is stopped (RPM 0) the car burns nothing, so those miles count in the average.
+- **Car check** (`core.obd.CarCheck`) - with a combustion car the app asks on connect which standard
+  PIDs it has (`0100`, `0120`...) and its fuel type (`0151`). PIDs it doesn't have are tried only
+  every 5 minutes, and the phone app suggests another generic preset if that fits better.
 - **EV Route Planner link** - streams live data to the planner for EVs and combustion cars, and
   shows its trip on the dashboard. See [docs/TELEMETRY_IPC.md](docs/TELEMETRY_IPC.md).
 

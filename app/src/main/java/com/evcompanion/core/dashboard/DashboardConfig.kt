@@ -73,7 +73,9 @@ data class TileDef(
 object TileConditions {
     /** EV Route Planner is bound and streaming fresh trip packets. */
     const val ROUTE_PLANNER = "route_planner"
-    val ALL = setOf(ROUTE_PLANNER)
+    /** The vehicle profile says the car is a hybrid. */
+    const val HYBRID = "hybrid"
+    val ALL = setOf(ROUTE_PLANNER, HYBRID)
 }
 
 /**

@@ -24,6 +24,7 @@ object VehicleProfileParser {
             name = root.optString("name", defaults.name),
             powertrain = parseEnum(root, "powertrain", defaults.powertrain, warnings),
             fuelType = parseEnum(root, "fuelType", defaults.fuelType, warnings),
+            hybrid = root.optBoolean("hybrid", defaults.hybrid),
             lowFuelThresholdPct = parsePercent(root, "lowFuelThresholdPct", defaults.lowFuelThresholdPct, warnings),
             roles = root.optJSONObject("roles")?.let { parseRoles(it, defaults.roles) } ?: defaults.roles,
             packCurrentPositiveIsDischarge = root.optBoolean("packCurrentPositiveIsDischarge", defaults.packCurrentPositiveIsDischarge),

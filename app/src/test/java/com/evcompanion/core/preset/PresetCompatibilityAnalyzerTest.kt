@@ -138,14 +138,20 @@ class PresetCompatibilityAnalyzerTest {
         for (id in listOf("generic_obd2_gas", "generic_obd2_diesel")) {
             val report = PresetCompatibilityAnalyzer.analyze(loadPreset("$id.csv"), dashboard)
             assertEquals(listOf("TRANS"), report.tiles.flatMap { it.missingFields })
+            assertTrue(report.tiles.none { it.tileId.startsWith("hybrid") })
         }
+        val hybrid = PresetCompatibilityAnalyzer.analyze(loadPreset("generic_obd2_hybrid.csv"), dashboard)
+        assertEquals(listOf("TRANS"), hybrid.tiles.flatMap { it.missingFields })
+        assertEquals(listOf("hybrid", "hybrid_battery"), hybrid.tiles.map { it.tileId }.filter { it.startsWith("hybrid") })
+        val drive = com.evcompanion.core.dashboard.resolveTiles(dashboard.pages[0].tiles, setOf("hybrid", "route_planner")).map { it.id }
+        assertEquals(listOf("nearby_gas_stations", "fuel_economy", "fuel_level", "coolant", "route_planner", "hybrid"), drive)
     }
 
     @Test
     fun `gas and diesel presets decode real replies`() {
-        for (id in listOf("generic_obd2_gas", "generic_obd2_diesel")) {
+        for ((id, count) in listOf("generic_obd2_gas" to 24, "generic_obd2_diesel" to 24, "generic_obd2_hybrid" to 27)) {
             val result = TorquePresetParser.parse(File("src/main/assets/presets/$id.csv").readText())
-            assertEquals("$id: every line must parse", 24, result.rows.size)
+            assertEquals("$id: every line must parse", count, result.rows.size)
             val rows = result.rows.associateBy { it.name.substring(4).removePrefix("CALC ") }
             fun decode(name: String, vararg bytes: Int) =
                 rows.getValue(name).formula.evaluate(ByteArray(bytes.size) { bytes[it].toByte() })
@@ -162,6 +168,20 @@ class PresetCompatibilityAnalyzerTest {
                 .evaluate(resolved = mapOf("000_Intake Manifold Pressure" to 180.0, "000_Barometric Pressure" to 100.0))
             assertEquals(80.0, boost, 0.0)
         }
+    }
+
+    @Test
+    fun `hybrid battery readings, leaving out what the car says it does not measure`() {
+        val rows = TorquePresetParser.parse(File("src/main/assets/presets/generic_obd2_hybrid.csv").readText()).rows
+        fun decode(command: String, vararg bytes: Int) = PresetEvaluator.decodeGroup(
+            Preset("h", "h", rows).queryGroups.single { it.modeAndPid == command },
+            ByteArray(bytes.size) { bytes[it].toByte() },
+        ).mapKeys { it.key.removePrefix("000_Hybrid Battery ") }
+        assertEquals(60.0, decode("015B", 153).getValue("Level"), 0.0)
+        // 220 V and -12.5 A
+        assertEquals(mapOf("Voltage" to 220.0, "Current" to -12.5), decode("019A", 0x06, 0, 0x37, 0, 0xFF, 0x83))
+        assertEquals(mapOf("Voltage" to 220.0), decode("019A", 0x02, 0, 0x37, 0, 0, 0))
+        assertEquals(emptyMap<String, Double>(), decode("019A", 0x01, 1, 0, 0, 0, 0))
     }
 
     @Test

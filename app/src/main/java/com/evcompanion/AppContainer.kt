@@ -118,6 +118,7 @@ class AppContainer(private val context: Context) {
                 val generic = when {
                     !profile.isIce -> "generic_ev"
                     profile.fuelType == FuelType.DIESEL -> "generic_obd2_diesel"
+                    profile.hybrid -> "generic_obd2_hybrid"
                     else -> "generic_obd2_gas"
                 }
                 DebugFileLogger.w(TAG, "Preset '${setup.presetId}' is gone - using $generic")

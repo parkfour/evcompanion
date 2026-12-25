@@ -1,0 +1,38 @@
+Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
+~Generic hybrid car preset - Car Companion
+~Standard SAE J1979 mode 01 PIDs only, so it works on any OBD-II car. No car supports all of them:
+~the ones yours doesn't answer show -- and are asked for less and less often.
+~Fuel economy uses Engine Fuel Rate (015E) where the car has it, else Mass Air Flow (0110) at 14.7:1.
+~Hybrid battery level (015B) and voltage/current (019A) are standard, but many hybrids don't answer them.
+~019A starts with flags for what the car really measures; dividing by a flag that is 0 leaves the value out.
+~Which way the current counts as positive is up to the car.
+~There is no standard PID for transmission temperature that cars commonly answer: add your car's own as
+~"Transmission Temperature" and the dashboard picks it up.
+~
+000_Engine RPM,RPM,010C,((a<8)+b)/4,0,8000,rpm,
+000_Vehicle Speed,Speed,010D,a,0,255,km/h,
+000_Engine Coolant Temperature,Coolant,0105,a-40,-40,215,C,
+000_Intake Air Temperature,IAT,010F,a-40,-40,215,C,
+000_Intake Manifold Pressure,MAP,010B,a,0,255,kPa,
+000_Barometric Pressure,Baro,0133,a,0,255,kPa,
+004_CALC Boost Pressure,Boost,,val{000_Intake Manifold Pressure}-val{000_Barometric Pressure},-100,155,kPa,
+000_Mass Air Flow,MAF,0110,((a<8)+b)/100,0,655,g/s,
+000_Throttle Position,Throttle,0111,a*100/255,0,100,%,
+000_Engine Load,Load,0104,a*100/255,0,100,%,
+000_Short Term Fuel Trim Bank 1,STFT B1,0106,a*100/128-100,-100,100,%,
+000_Long Term Fuel Trim Bank 1,LTFT B1,0107,a*100/128-100,-100,100,%,
+000_Ignition Timing Advance,Timing,010E,a/2-64,-64,64,deg,
+000_Control Module Voltage,ModuleV,0142,((a<8)+b)/1000,0,20,V,
+000_Fuel Level,Fuel,012F,a*100/255,0,100,%,
+000_Engine Oil Temperature,Oil,015C,a-40,-40,210,C,
+000_Engine Fuel Rate,Fuel Rate,015E,((a<8)+b)/20,0,3277,L/h,
+000_Commanded Air-Fuel Ratio,Lambda,0144,((a<8)+b)/32768,0,2,,
+000_Ambient Air Temperature,Ambient,0146,a-40,-40,215,C,
+000_Engine Run Time,Run Time,011F,((a<8)+b)/60,0,1093,min,
+000_MIL Status,MIL,0101,{a:7},0,1,on/off,
+000_Distance Since Codes Cleared,Since Clear,0131,(a<8)+b,0,65535,km,
+000_Distance With MIL On,MIL Dist,0121,(a<8)+b,0,65535,km,
+000_Odometer,Odometer,01A6,((a<24)+(b<16)+(c<8)+d)/10,0,1000000,km,
+000_Hybrid Battery Level,HV Level,015B,a*100/255,0,100,%,
+000_Hybrid Battery Voltage,HV Volts,019A,((c<8)+d)/64/{a:1},0,1024,V,
+000_Hybrid Battery Current,HV Amps,019A,(Signed(e)*256+f)/10/{a:2},-3277,3277,A,

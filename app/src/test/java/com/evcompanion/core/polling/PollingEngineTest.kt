@@ -447,12 +447,18 @@ class PollingEngineTest {
         engine.disconnect()
     }
 
-    private suspend fun kotlinx.coroutines.test.TestScope.driveGasCar(vararg replies: Pair<String, String>): Pair<PollingEngine, FakeObdTransport> {
+    private suspend fun kotlinx.coroutines.test.TestScope.driveGasCar(vararg replies: Pair<String, String>) =
+        driveCar(VehicleProfile(powertrain = VehicleProfile.Powertrain.ICE), *replies)
+
+    private suspend fun kotlinx.coroutines.test.TestScope.driveCar(
+        profile: VehicleProfile,
+        vararg replies: Pair<String, String>,
+    ): Pair<PollingEngine, FakeObdTransport> {
         val rows = com.evcompanion.core.preset.TorquePresetParser
             .parse(java.io.File("src/main/assets/presets/generic_obd2_gas.csv").readText()).rows
         val transport = FakeObdTransport().apply { replies.forEach { (pid, reply) -> respondTo(pid, reply) } }
         val engine = PollingEngine(TestTransportFactory(transport), backgroundScope, timeProvider = { testScheduler.currentTime })
-        engine.setVehicleProfile(VehicleProfile(powertrain = VehicleProfile.Powertrain.ICE))
+        engine.setVehicleProfile(profile)
         engine.setActivePreset(Preset("gas", "Gas", rows))
         engine.subscribeSlowNames(setOf("000_Fuel Level")) // nothing about economy is on screen
         engine.connect("00:11:22:33:44:55")
@@ -518,6 +524,71 @@ class PollingEngineTest {
         assertEquals(null, stopped.litersPerHour)
         advanceTimeBy(60_000)
         assertEquals(stopped.cumulativeLiters!!, engine.fuelReadings.value.cumulativeLiters!!, 0.0)
+        engine.disconnect()
+    }
+
+    @Test
+    fun `hybrid - driving with the engine off burns nothing and counts as electric`() = runTest {
+        val (engine, transport) = driveGasCar(
+            "010C" to "41 0C 1F 40", "010D" to "41 0D 60", "0110" to "41 10 07 D0", "012F" to "41 2F 80",
+        )
+        val onEngine = engine.values.value["Trip Fuel Economy"]!!.value
+        assertEquals(0.0, engine.values.value["Engine Off Share"]!!.value, 0.0)
+        transport.respondTo("010C", "41 0C 00 00")
+        transport.respondTo("0110", "NO DATA") // asleep together with the engine
+        advanceTimeBy(5_000)
+        val used = engine.fuelReadings.value.cumulativeLiters!!
+        advanceTimeBy(115_000)
+        assertEquals(0.0, engine.fuelReadings.value.litersPerHour!!, 0.0)
+        assertEquals(used, engine.fuelReadings.value.cumulativeLiters!!, 0.005)
+        assertEquals(onEngine * 2, engine.values.value["Trip Fuel Economy"]!!.value, 2.0)
+        assertEquals(50.0, engine.values.value["Engine Off Share"]!!.value, 2.0)
+        engine.disconnect()
+    }
+
+    @Test
+    fun `engine off says nothing about fuel on a car that never reported any`() = runTest {
+        val (engine, _) = driveGasCar("010C" to "41 0C 00 00", "010D" to "41 0D 60", "012F" to "41 2F 80")
+        assertTrue("Instant Fuel Economy" !in engine.values.value)
+        assertTrue("Trip Fuel Economy" !in engine.values.value)
+        assertEquals(null, engine.fuelReadings.value.litersPerHour)
+        assertEquals(null, engine.fuelReadings.value.cumulativeLiters)
+        engine.disconnect()
+    }
+
+    @Test
+    fun `gas car - PIDs the car leaves out of its list are only tried now and then`() = runTest {
+        // Has 0C, 0D and 10 but no fuel rate (5E); nothing is known about 2F.
+        val (engine, transport) = driveGasCar(
+            "0100" to "41 00 00 19 00 01", "0120" to "41 20 00 02 00 01", "0140" to "41 40 00 00 00 00",
+            "010C" to "41 0C 1F 40", "010D" to "41 0D 60", "0110" to "41 10 07 D0", "012F" to "41 2F 80",
+        )
+        assertEquals(0, transport.sentCommands.count { it == "015E" })
+        assertTrue(transport.sentCommands.count { it == "012F" } > 5)
+        assertEquals(34.35, engine.values.value["Instant Fuel Economy"]!!.value, 0.1)
+        advanceTimeBy(9 * 60_000L)
+        assertEquals(2, transport.sentCommands.count { it == "015E" })
+        engine.disconnect()
+        assertEquals(null, engine.carCheck.value)
+    }
+
+    @Test
+    fun `a diesel with only air flow has no fuel figures, not even with the engine off`() = runTest {
+        val diesel = VehicleProfile(powertrain = VehicleProfile.Powertrain.ICE, fuelType = VehicleProfile.FuelType.DIESEL)
+        val (engine, transport) = driveCar(diesel, "010C" to "41 0C 1F 40", "010D" to "41 0D 60", "0110" to "41 10 07 D0", "012F" to "41 2F 80")
+        transport.respondTo("010C", "41 0C 00 00") // start-stop
+        advanceTimeBy(20_000)
+        assertEquals(null, engine.fuelReadings.value.litersPerHour)
+        assertEquals(null, engine.fuelReadings.value.cumulativeLiters)
+        engine.disconnect()
+    }
+
+    @Test
+    fun `an EV is not asked what it supports`() = runTest {
+        val (engine, transport) = driveCar(VehicleProfile(), "0100" to "41 00 00 18 00 00", "010D" to "41 0D 60", "012F" to "41 2F 80")
+        assertTrue("0100" !in transport.sentCommands)
+        assertEquals(null, engine.carCheck.value)
+        assertTrue(transport.sentCommands.count { it == "012F" } > 5)
         engine.disconnect()
     }
 }

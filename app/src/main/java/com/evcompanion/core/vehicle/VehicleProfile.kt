@@ -17,6 +17,8 @@ data class VehicleProfile(
     val powertrain: Powertrain = Powertrain.EV,
     /** What an ICE car burns - picks the fuel-economy maths and which stations are listed. */
     val fuelType: FuelType = FuelType.GASOLINE,
+    /** ICE: also has a drive battery that charges itself - adds the hybrid tiles. */
+    val hybrid: Boolean = false,
     /** ICE: at or below this fuel level the car counts as low on fuel. */
     val lowFuelThresholdPct: Double = 15.0,
     val roles: Roles = Roles(),

@@ -1,0 +1,16 @@
+{
+  "name": "Generic hybrid car",
+  "notes": "Any OBD-II gasoline hybrid that does not plug in. Roles default to the names in the matching preset.",
+  "powertrain": "ice",
+  "fuelType": "gasoline",
+  "hybrid": true,
+  "lowFuelThresholdPct": 15,
+  "roles": {
+    "speed": [
+      "Vehicle Speed"
+    ],
+    "odometer": [
+      "Odometer"
+    ]
+  }
+}

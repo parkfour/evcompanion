@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +80,21 @@ internal fun SavedCarRow(
             if (status != "Connected") Button(onClick = onConnect) { Text(if (status == null) "Connect" else "Retry") }
         },
     )
+}
+
+/** The connected car reports something other than the generic preset it was given. */
+@Composable
+internal fun SuggestedPresetCard(better: Preset, current: Preset?, onSwitch: () -> Unit, onKeep: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Is this the right preset?", style = MaterialTheme.typography.titleSmall)
+            Text("Going by what the car reports, \"${better.displayName}\" fits better than \"${current?.displayName ?: "the current one"}\".")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onSwitch) { Text("Switch") }
+                TextButton(onClick = onKeep) { Text("Keep current") }
+            }
+        }
+    }
 }
 
 /** Asks which car a new adapter is in and, when the list is full, which saved one makes room. */

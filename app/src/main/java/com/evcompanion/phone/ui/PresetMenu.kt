@@ -21,7 +21,7 @@ import com.evcompanion.core.preset.Preset
 
 /** Picker sections: heading -> bundled preset ids, in display order. Anything else is "Imported". */
 internal val PRESET_GROUPS = listOf(
-    "GAS / DIESEL - any car (standard OBD-II)" to listOf("generic_obd2_gas", "generic_obd2_diesel"),
+    "GAS / DIESEL / HYBRID - any car (standard OBD-II)" to listOf("generic_obd2_gas", "generic_obd2_diesel", "generic_obd2_hybrid"),
     "EV - US E-GMP Platform (800V)" to listOf(
         "ioniq5_awd_77kwh", "ioniq5_rwd_77kwh", "ioniq6_awd_77kwh", "kia_ev6_awd_77kwh", "kia_ev9_awd_99kwh", "genesis_gv60_awd",
     ),

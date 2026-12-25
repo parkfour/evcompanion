@@ -65,6 +65,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
     }.flowOn(kotlinx.coroutines.Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val checkPrefs = application.getSharedPreferences("car_check", android.content.Context.MODE_PRIVATE)
+    private val suggestionAnswered = MutableStateFlow(0)
+    /** A preset that fits the connected car better, going by what the car reports - until answered. */
+    val suggestedPreset: StateFlow<Preset?> = combine(
+        container.pollingEngine.carCheck,
+        container.pollingEngine.adapterKey,
+        container.presetRepository.activePresetId,
+        container.presetRepository.presets,
+        suggestionAnswered,
+    ) { check, key, activeId, presets, _ ->
+        check?.betterPreset(activeId)
+            ?.takeIf { checkPrefs.getString(key, null) != it }
+            ?.let { id -> presets.firstOrNull { it.id == id } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** "Keep": not suggested again for this adapter. */
+    fun declineSuggestedPreset(preset: Preset) {
+        checkPrefs.edit().putString(adapterKey.value ?: return, preset.id).apply()
+        suggestionAnswered.value++
+    }
+
     /** The adapter connected to or being tried. */
     val adapterKey: StateFlow<String?> = container.pollingEngine.adapterKey
     /** The adapter that setup changes are saved to - see AdapterGarage. */

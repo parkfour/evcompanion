@@ -55,6 +55,7 @@ private val BUNDLED_PRESET_NAMES = mapOf(
     "generic_ev" to "Generic EV (standard SAE PIDs)",
     "generic_obd2_gas" to "Gas car (standard OBD-II)",
     "generic_obd2_diesel" to "Diesel car (standard OBD-II)",
+    "generic_obd2_hybrid" to "Hybrid car (standard OBD-II)",
 )
 
 /**

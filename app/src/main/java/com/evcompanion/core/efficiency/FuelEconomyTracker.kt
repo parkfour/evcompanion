@@ -13,6 +13,9 @@ class FuelEconomyTracker {
         val tripLiters: Double?,
         /** Smoothed instant consumption; null while (almost) stopped. */
         val smoothedLPer100Km: Double? = null,
+        /** Distance driven with the engine stopped, and its share (0-100) of the distance where that is known. */
+        val engineOffMiles: Double? = null,
+        val engineOffPercent: Double? = null,
     ) {
         val tripLPer100Km: Double? get() = tripMpg?.takeIf { it > 0.0 }?.let { L_PER_100KM_AT_1_MPG / it }
     }
@@ -20,6 +23,8 @@ class FuelEconomyTracker {
     private var miles = 0.0
     private var fuelMiles = 0.0
     private var liters = 0.0
+    private var engineKnownMiles = 0.0
+    private var engineOffMiles = 0.0
     private var lastMs: Long? = null
     private var smoothKmh: Double? = null
     private var smoothLitersPerHour: Double? = null
@@ -30,13 +35,20 @@ class FuelEconomyTracker {
         miles = 0.0
         fuelMiles = 0.0
         liters = 0.0
+        engineKnownMiles = 0.0
+        engineOffMiles = 0.0
         lastMs = null
         smoothKmh = null
         smoothLitersPerHour = null
     }
 
+    /**
+     * [engineOff]: null = not known. A stopped engine burns nothing, whatever [measuredLitersPerHour]
+     * says - many cars stop reporting fuel then, and those miles belong in the average.
+     */
     @Synchronized
-    fun update(speedMph: Double?, litersPerHour: Double?, nowMs: Long): Snapshot {
+    fun update(speedMph: Double?, measuredLitersPerHour: Double?, nowMs: Long, engineOff: Boolean? = null): Snapshot {
+        val litersPerHour = if (engineOff == true) 0.0 else measuredLitersPerHour
         val dtMs = lastMs?.let { nowMs - it } ?: 0L
         lastMs = nowMs
         // A long gap is a polling stall, not driving we saw.
@@ -48,6 +60,8 @@ class FuelEconomyTracker {
                 fuelMiles += speedMph * hours
                 liters += litersPerHour * hours
             }
+            if (engineOff != null) engineKnownMiles += speedMph * hours
+            if (engineOff == true) engineOffMiles += speedMph * hours
         }
         return Snapshot(
             instantMpg = if (speedMph == null || litersPerHour == null) null else mpg(speedMph, litersPerHour),
@@ -55,6 +69,8 @@ class FuelEconomyTracker {
             tripMiles = miles,
             tripLiters = liters.takeIf { it > 0.0 },
             smoothedLPer100Km = smoothed(speedMph?.let { it * KM_PER_MILE }, litersPerHour, dtMs),
+            engineOffMiles = engineOffMiles.takeIf { engineKnownMiles > 0.0 },
+            engineOffPercent = if (engineKnownMiles >= MIN_TRIP_MILES) engineOffMiles / engineKnownMiles * 100 else null,
         )
     }
 

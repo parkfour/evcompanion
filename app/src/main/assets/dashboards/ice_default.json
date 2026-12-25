@@ -252,6 +252,49 @@
           "hero": {
             "type": "value"
           }
+        },
+        {
+          "id": "hybrid",
+          "when": "hybrid",
+          "replaces": "rpm_load",
+          "label": "HYBRID",
+          "values": [
+            {
+              "pidNames": [
+                "Hybrid Battery Level"
+              ],
+              "sublabel": "BATTERY"
+            },
+            {
+              "pidNames": [
+                "Engine Off Share"
+              ],
+              "sublabel": "EV SHARE"
+            },
+            {
+              "pidNames": [
+                "Engine Off Distance"
+              ],
+              "sublabel": "EV DIST"
+            }
+          ],
+          "gaugeRange": [
+            0,
+            100
+          ],
+          "gaugeColorRules": {
+            "rules": [
+              {
+                "compare": "lt",
+                "threshold": 20,
+                "color": "#E6B428"
+              }
+            ],
+            "default": "#3CC864"
+          },
+          "hero": {
+            "type": "dial"
+          }
         }
       ]
     },
@@ -468,6 +511,26 @@
                 "Long Term Fuel Trim Bank 1"
               ],
               "sublabel": "LONG"
+            }
+          ]
+        },
+        {
+          "id": "hybrid_battery",
+          "when": "hybrid",
+          "replaces": "intake_air",
+          "label": "HYBRID BATTERY",
+          "values": [
+            {
+              "pidNames": [
+                "Hybrid Battery Voltage"
+              ],
+              "sublabel": "VOLTS"
+            },
+            {
+              "pidNames": [
+                "Hybrid Battery Current"
+              ],
+              "sublabel": "AMPS"
             }
           ]
         }

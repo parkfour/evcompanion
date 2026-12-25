@@ -56,6 +56,7 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
     val adapterKey by viewModel.adapterKey.collectAsState()
     val presets by viewModel.presets.collectAsState()
     val activePresetId by viewModel.activePresetId.collectAsState()
+    val suggestedPreset by viewModel.suggestedPreset.collectAsState()
     val claimedSensors by viewModel.claimedSensors.collectAsState()
     val sensorStatus by viewModel.sensorStatus.collectAsState()
     val (sensorDevices, obdBleDevices) = scannedDevices.partition { d -> d.advert?.let(SensorDrivers::recognize) != null }
@@ -104,6 +105,17 @@ fun BluetoothPickerScreen(viewModel: MainViewModel) {
                     onDisconnect = viewModel::disconnect,
                     onRetry = viewModel::retryConnect,
                 )
+            }
+
+            suggestedPreset?.takeIf { connectionState is ObdConnectionState.Connected }?.let { better ->
+                item {
+                    SuggestedPresetCard(
+                        better = better,
+                        current = presets.firstOrNull { it.id == activePresetId },
+                        onSwitch = { viewModel.selectPreset(better) },
+                        onKeep = { viewModel.declineSuggestedPreset(better) },
+                    )
+                }
             }
 
             item { SectionHeader("Connect", expanded = connectOpen, onToggle = { connectOpen = !connectOpen }) }

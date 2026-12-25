@@ -1,6 +1,7 @@
 package com.evcompanion.core.preset
 
 import com.evcompanion.core.dashboard.DashboardConfig
+import com.evcompanion.core.dashboard.TileConditions
 
 enum class TileCompatibilityStatus {
     FULLY_SUPPORTED,
@@ -60,6 +61,7 @@ object PresetCompatibilityAnalyzer {
                 upper.contains("TRIP ENERGY") ||
                 upper.contains("FUEL ECONOMY") ||
                 upper.contains("TRIP FUEL") ||
+                upper.contains("ENGINE OFF") ||
                 upper.contains("DTC CODE COUNT") ||
                 upper.contains("DTC SCANNED CLEAN") ||
                 // Streamed from EV Route Planner over IPC.
@@ -94,6 +96,9 @@ object PresetCompatibilityAnalyzer {
                 }
 
                 tile.extraNeedles.forEach { referencedNames.add(it) }
+
+                // Not shown on a car that isn't a hybrid, so nothing is missing there.
+                if (tile.showWhen == TileConditions.HYBRID && missing.isNotEmpty()) return@forEach
 
                 val status = when {
                     tile.values.isEmpty() -> TileCompatibilityStatus.FULLY_SUPPORTED

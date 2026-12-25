@@ -85,4 +85,28 @@ class FuelEconomyTrackerTest {
         val s = FuelEconomyTracker.Snapshot(null, 23.5214583, 0.0, null)
         assertEquals(10.0, s.tripLPer100Km!!, 1e-6)
     }
+
+    @Test
+    fun `miles with the engine off count in the average and as electric share`() {
+        val t = FuelEconomyTracker()
+        val twoGallonsPerHour = 2 * 3.785411784
+        // Ten minutes at 60 mph on the engine (30 mpg), then ten with it off and no fuel reading.
+        for (s in 0..600) t.update(60.0, twoGallonsPerHour, s * 1_000L, engineOff = false)
+        var last = t.update(60.0, null, 601_000L, engineOff = true)
+        for (s in 602..1200) last = t.update(60.0, null, s * 1_000L, engineOff = true)
+        assertEquals(60.0, last.tripMpg!!, 0.1)
+        assertEquals(10.0, last.engineOffMiles!!, 0.05)
+        assertEquals(50.0, last.engineOffPercent!!, 0.1)
+        // An air-flow sensor reads a little even when nothing burns.
+        assertEquals(0.0, t.update(60.0, 0.4, 1_201_000L, engineOff = true).smoothedLPer100Km!!, 0.5)
+    }
+
+    @Test
+    fun `without engine speed the electric share is unknown`() {
+        val t = FuelEconomyTracker()
+        for (s in 0..600) t.update(60.0, 5.0, s * 1_000L)
+        val last = t.update(60.0, 5.0, 601_000L)
+        assertNull(last.engineOffMiles)
+        assertNull(last.engineOffPercent)
+    }
 }

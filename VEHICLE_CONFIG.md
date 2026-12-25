@@ -56,6 +56,7 @@ to state what is different about your car.
 | `name` | String | `"Generic"` | Shown in the phone app so you can tell which profile is active. |
 | `powertrain` | `"ev"` or `"ice"` | `"ev"` | `"ice"` = a car that burns fuel (including non-plug-in hybrids): fuel economy, gas stations and the gas dashboard instead of charging and chargers. **An imported gas-car CSV needs a profile with `"powertrain": "ice"`**; without it the car is treated as an EV. |
 | `fuelType` | `"gasoline"` or `"diesel"` | `"gasoline"` | `"ice"` only. Picks the fuel-economy calculation and which gas stations are listed. |
+| `hybrid` | Boolean | `false` | `"ice"` only. `true` for a hybrid that doesn't plug in: shows the dashboard tiles marked `"when": "hybrid"`. |
 | `lowFuelThresholdPct` | Number | `15` | `"ice"` only. At or below this fuel level the gas station list is marked LOW FUEL. |
 | `roles` | Object | see below | Which PID plays which part in the app's calculations. |
 | `packCurrentPositiveIsDischarge` | Boolean | `true` | `true` if your BMS reports current as **positive while driving** and negative while charging. Set `false` if it's the other way round. |
@@ -89,7 +90,7 @@ row called `000_Battery Current`.
 | `maf` | `["Mass Air Flow"]` | Fuel economy when there is no fuel rate. Must be in **g/s**. |
 | `lambda` | `["Commanded Air-Fuel Ratio"]` | Diesel only: air flow is only usable together with this ratio (1.0 = stoichiometric). Without it, and without a fuel rate, economy shows `--`. |
 | `fuelLevel` | `["Fuel Level"]` | The low-fuel marking, in %. |
-| `rpm` | `["Engine RPM"]` | Checking that the car answers. |
+| `rpm` | `["Engine RPM"]` | Checking that the car answers, and telling when the engine is off (hybrids, start-stop): no fuel is counted then. |
 
 `coolantTemp`, `oilTemp` and `transTemp` (in °C) are sent to EV Route Planner. `intakeTemp`, `boostOrMap`, `barometricPressure` and
 `batteryVoltage` are accepted too, but nothing uses them yet: the dashboard finds those values by PID name.

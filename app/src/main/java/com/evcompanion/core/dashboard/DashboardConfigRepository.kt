@@ -133,7 +133,7 @@ class DashboardConfigRepository(private val context: Context) {
         "bmw_i4_84kwh" -> "dashboards/obdb_ev.json"
         "ioniq5_awd_77kwh", "ioniq5_rwd_77kwh", "ioniq6_awd_77kwh", "kia_ev6_awd_77kwh",
         "hyundai_kona_ev_2024_65kwh" -> DEFAULT_ASSET_PATH
-        "generic_obd2_gas", "generic_obd2_diesel" -> ICE_ASSET_PATH
+        "generic_obd2_gas", "generic_obd2_diesel", "generic_obd2_hybrid" -> ICE_ASSET_PATH
         else -> null
     }
 
