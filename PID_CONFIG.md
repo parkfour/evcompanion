@@ -2,7 +2,7 @@
 
 **Car Companion** supports standard Torque Pro-compatible custom PID CSV files, allowing you to bring telemetry definitions for any electric, gas or diesel vehicle.
 
-You can import PID files directly from the phone app (**Settings tab → Import local PID file (CSV)**).
+You can import PID files directly from the phone app (**Settings tab → Import local PID file (CSV or OBDb)**).
 
 ---
 
@@ -13,6 +13,24 @@ You can import PID files directly from the phone app (**Settings tab → Import 
 * **Vehicle-Agnostic DTC Diagnostics**: The app's Diagnostic Trouble Code (DTC) scanner automatically derives its target ECU headers (e.g., `7E4`, `7E2`, `7E5`, `7DF`) directly from the headers specified in your active PID file.
 * **Dashboard Integration**: The Android Auto dashboard maps its gauges and graphs to PIDs using the `Name` column defined in your CSV.
 * **Safe & Non-Destructive**: Malformed rows or formula typos are skipped with line-by-line warnings rather than rejecting the whole file. User-imported presets can be removed anytime with the **Delete** button.
+
+---
+
+## Importing from OBDb
+
+[OBDb](https://github.com/OBDb) publishes signal sets for hundreds of cars. Find your car's repository,
+download `signalsets/v3/default.json` and import it with the same button (or paste the file's *Raw* link under
+**Enter URL of PID file**). The app asks for a name, the model year and what the car runs on, then:
+
+* keeps the signals that apply to that year, plus the standard OBD-II ones for that kind of car;
+* gives speed, odometer, state of charge, tires, temperatures and so on the names the dashboards look up;
+* sets up the matching vehicle profile (reply addresses, polling limits, gas or electric), so there is nothing else to import.
+
+Signals OBDb hasn't confirmed for your year are included and simply show no value if the car doesn't answer.
+Text states (such as a gear name) and signals still marked experimental are left out. For an electric car
+that isn't a bundled preset, check the sign of the battery current (see [VEHICLE_CONFIG.md](VEHICLE_CONFIG.md)).
+
+OBDb data is licensed CC BY-SA 4.0.
 
 ---
 

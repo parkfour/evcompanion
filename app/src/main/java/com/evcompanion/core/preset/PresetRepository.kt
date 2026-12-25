@@ -17,8 +17,8 @@ import java.io.File
 
 private val Context.presetPrefsDataStore by preferencesDataStore(name = "preset_prefs")
 
-/** ~5x the largest bundled preset (ioniq5, 22 KB): room for big PID files, not for a runaway download. */
-private const val MAX_DOWNLOAD_CHARS = 128 * 1024
+/** Room for the biggest OBDb signal sets (about 300 KB), not for a runaway download. */
+private const val MAX_DOWNLOAD_CHARS = 512 * 1024
 
 /** Reads at most [limit] chars, failing rather than truncating a larger file into a broken preset. */
 internal fun java.io.Reader.readCapped(limit: Int): String {
@@ -116,11 +116,15 @@ class PresetRepository(private val context: Context) {
         "user_$safeName"
     }
 
-    /**
-     * Downloads a Torque-compatible PID CSV from [urlString] over HTTP/HTTPS, validates that it
-     * contains usable PID definitions and imports it.
-     */
-    suspend fun downloadPresetFromUrl(urlString: String, customName: String? = null): Result<Preset> = withContext(Dispatchers.IO) {
+    /** A bundled preset's CSV, for an import to build on. */
+    suspend fun bundledCsv(presetId: String): String = withContext(Dispatchers.IO) {
+        context.assets.open("presets/$presetId.csv").bufferedReader().use { it.readText() }
+    }
+
+    class DownloadedFile(val name: String, val text: String)
+
+    /** Downloads a PID file (Torque CSV or OBDb JSON) from [urlString] over HTTP/HTTPS, without importing it. */
+    suspend fun downloadPidFile(urlString: String, customName: String? = null): Result<DownloadedFile> = withContext(Dispatchers.IO) {
         runCatching {
             val url = java.net.URL(urlString)
             val connection = (url.openConnection() as java.net.HttpURLConnection).apply {
@@ -134,18 +138,15 @@ class PresetRepository(private val context: Context) {
             if (responseCode !in 200..299) {
                 throw java.io.IOException("HTTP $responseCode: ${connection.responseMessage}")
             }
-            val csvText = try {
+            val text = try {
                 connection.inputStream.bufferedReader().use { it.readCapped(MAX_DOWNLOAD_CHARS) }
             } finally {
                 connection.disconnect()
             }
             val derivedName = customName?.takeIf { it.isNotBlank() }
-                ?: url.path.substringAfterLast('/').removeSuffix(".csv").takeIf { it.isNotBlank() }
+                ?: url.path.substringAfterLast('/').removeSuffix(".csv").removeSuffix(".json").takeIf { it.isNotBlank() }
                 ?: "downloaded_preset"
-            val id = importPreset(derivedName, csvText)
-                ?: throw IllegalArgumentException("Downloaded file contains no usable PID rows")
-            _presets.value.firstOrNull { it.id == id }
-                ?: throw IllegalStateException("Preset $id failed to load after import")
+            DownloadedFile(derivedName, text)
         }
     }
 

@@ -1,6 +1,7 @@
 package com.evcompanion.phone.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.evcompanion.App
@@ -13,10 +14,12 @@ import com.evcompanion.core.feedback.FeedbackRequest
 import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.polling.DecodedValue
 import com.evcompanion.core.polling.ObdPollingService
+import com.evcompanion.core.preset.ObdbConverter
 import com.evcompanion.core.preset.PidCategory
 import com.evcompanion.core.preset.Preset
 import com.evcompanion.core.preset.PresetCompatibilityAnalyzer
 import com.evcompanion.core.preset.PresetCompatibilityReport
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One row of the Connect tab's saved list. */
 data class SavedCar(
@@ -213,15 +217,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _presetImportError = MutableStateFlow<String?>(null)
     val presetImportError: StateFlow<String?> = _presetImportError.asStateFlow()
 
-    /** Saves a Torque-format PID CSV as a user preset and makes it the active one. */
-    fun importPreset(fileBaseName: String, csvText: String) = viewModelScope.launch {
-        val id = container.presetRepository.importPreset(fileBaseName, csvText)
-        _presetImportError.value = if (id == null) "No usable PIDs found in $fileBaseName" else null
-        id?.let { container.selectPreset(it) }
+    class ObdbFile(val suggestedName: String, val text: String)
+
+    /** An OBDb file waiting for the user to say which car it's for - see [importObdb]. */
+    private val _pendingObdb = MutableStateFlow<ObdbFile?>(null)
+    val pendingObdb: StateFlow<ObdbFile?> = _pendingObdb.asStateFlow()
+
+    /** Imports a PID file: a Torque-format CSV, or an OBDb signal set once its questions are answered. */
+    fun importPreset(fileBaseName: String, text: String) = viewModelScope.launch {
+        _presetImportError.value = importPidFile(fileBaseName, text)
+    }
+
+    /** Saves a CSV as a user preset and makes it the active one. Returns what went wrong, or null. */
+    private suspend fun importPidFile(fileBaseName: String, text: String): String? {
+        if (withContext(Dispatchers.Default) { ObdbConverter.isObdb(text) }) {
+            // Every OBDb file is called default.json, which says nothing about the car.
+            _pendingObdb.value = ObdbFile(fileBaseName.takeUnless { it.startsWith("default") }.orEmpty(), text)
+            return null
+        }
+        val id = container.presetRepository.importPreset(fileBaseName, text) ?: return "No usable PIDs found in $fileBaseName"
+        container.selectPreset(id)
+        return null
+    }
+
+    fun cancelObdbImport() {
+        _pendingObdb.value = null
+    }
+
+    /** Saves the pending OBDb file as a user preset with its own vehicle profile, and makes it the active one. */
+    fun importObdb(name: String, year: Int, kind: ObdbConverter.CarKind) = viewModelScope.launch {
+        val file = _pendingObdb.value ?: return@launch
+        _pendingObdb.value = null
+        _presetImportError.value = null
+        val result = runCatching {
+            withContext(Dispatchers.IO) {
+                ObdbConverter.convert(
+                    file.text, name, year, kind,
+                    standardCsv = container.presetRepository.bundledCsv(kind.presetId),
+                    baseProfileJson = container.vehicleProfileRepository.bundledText(kind.profileId),
+                )
+            }
+        }.onFailure { Log.w("MainViewModel", "OBDb import failed", it) }.getOrNull()
+        val id = result?.let { container.presetRepository.importPreset(name, it.csv) }
+        if (result == null || id == null) {
+            _presetImportError.value = "No usable signals for a $year car in this OBDb file"
+            return@launch
+        }
+        _vehicleProfileWarnings.value = withContext(Dispatchers.IO) {
+            container.vehicleProfileRepository.import(id, result.profileJson)
+        }
+        container.selectPreset(id)
+        container.setupFilesChanged()
+        refreshVehicleProfileState()
     }
 
     fun deleteUserPreset(preset: Preset) = viewModelScope.launch {
         container.presetRepository.deleteUserPreset(preset.id)
+        // Or the next import under the same name would silently run on this one's profile.
+        withContext(Dispatchers.IO) { container.vehicleProfileRepository.clear(preset.id) }
         container.adapterGarage.setupChanged()
     }
 
@@ -252,12 +305,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadPresetFromUrl(urlString: String, customName: String? = null) = viewModelScope.launch {
         _isDownloadingPreset.value = true
         _downloadError.value = null
-        val result = container.presetRepository.downloadPresetFromUrl(urlString, customName)
-        result.onSuccess { container.selectPreset(it.id) }
+        // Set before isDownloading clears: the dialog closes on "done, no error".
+        _downloadError.value = container.presetRepository.downloadPidFile(urlString, customName).fold(
+            onSuccess = { importPidFile(it.name, it.text) },
+            onFailure = { it.message ?: "Failed to download preset" },
+        )
         _isDownloadingPreset.value = false
-        result.onFailure {
-            _downloadError.value = it.message ?: "Failed to download preset"
-        }
     }
 
     fun clearDownloadError() {

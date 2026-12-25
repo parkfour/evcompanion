@@ -139,7 +139,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Enter the URL (HTTP/HTTPS) of a Torque-compatible CSV PID file. It will be downloaded, parsed, and compared with the dashboard.",
+                        "Enter the URL (HTTP/HTTPS) of a Torque-compatible CSV PID file or an OBDb signal set (JSON). It will be downloaded, parsed, and compared with the dashboard.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     OutlinedTextField(
@@ -201,6 +201,11 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
         )
     }
 
+    val pendingObdb by viewModel.pendingObdb.collectAsState()
+    pendingObdb?.let {
+        ObdbImportDialog(it.suggestedName, onImport = viewModel::importObdb, onDismiss = viewModel::cancelObdbImport)
+    }
+
     val pickDashboardJson = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         // The activity-result callback runs on the main thread - read off it (a content:// URI
@@ -224,7 +229,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
         }
     }
 
-    val pickPidCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val pickPidFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             val (name, text) = withContext(Dispatchers.IO) {
@@ -410,8 +415,8 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedButton(onClick = { pickPidCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) }) {
-                            Text("Import local PID file (CSV)")
+                        OutlinedButton(onClick = { pickPidFile.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/json")) }) {
+                            Text("Import local PID file (CSV or OBDb)")
                         }
                         TextButton(onClick = { uriHandler.openUri("https://github.com/parkfour/evcompanion/blob/main/PID_CONFIG.md") }) {
                             Text("(how to)")

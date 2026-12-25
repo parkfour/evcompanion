@@ -41,6 +41,9 @@ class VehicleProfileRepository(private val context: Context) {
         return result.warnings
     }
 
+    /** A bundled profile's JSON, for an import to build on. */
+    fun bundledText(id: String): String = context.assets.open("vehicles/$id.json").bufferedReader().use { it.readText() }
+
     /** The imported profile's JSON for [presetId], or null when the bundled one is in use. */
     fun importedText(presetId: String): String? = readUser(presetId.removePrefix("user_"))
 
