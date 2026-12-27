@@ -107,6 +107,15 @@ data class EvTelemetryPacket(
     val coolantTempCelsius: Float = Float.NaN,
     val oilTempCelsius: Float = Float.NaN,
     val transTempCelsius: Float = Float.NaN,
+
+    // ---- Version 5 (Car Companion after 1.0.0 (87)). Appended - treat as missing unless packetVersion >= 5. ----
+
+    /**
+     * The connected car's identification number: which car this is, whatever either app calls it.
+     * Blank when the car doesn't report one; null while it hasn't been asked yet (the first seconds
+     * of a connection) or no car is connected. Don't log it.
+     */
+    val vin: String? = null,
 ) : Parcelable {
 
     /** [powertrain], or [POWERTRAIN_EV] from a sender that doesn't know the field. */
@@ -116,7 +125,7 @@ data class EvTelemetryPacket(
     val fuelTypeOrDefault: String get() = fuelType?.takeIf { packetVersion >= 4 } ?: FUEL_GASOLINE
 
     companion object {
-        const val CURRENT_VERSION = 4
+        const val CURRENT_VERSION = 5
         const val POWERTRAIN_EV = "ev"
         const val POWERTRAIN_ICE = "ice"
         const val FUEL_GASOLINE = "gasoline"

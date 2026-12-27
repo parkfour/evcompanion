@@ -25,7 +25,7 @@ they need the new `EvTelemetryPacket.kt` to see new fields.
 **Mixed versions:** a subscriber built with a newer `EvTelemetryPacket.kt` than the installed EV
 Companion reads every field the older app didn't write as **0** (Android's past-the-end parcel
 read), not NaN or the Kotlin default. Check `packetVersion` (0 = pre-0.18, 2 = 0.18+, 3 = 0.99+) before
-trusting any field from the version-2, -3 or -4 blocks (4 = after 1.0.0 (83)). Bump `CURRENT_VERSION` with each appended block.
+trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = after 1.0.0 (87)). Bump `CURRENT_VERSION` with each appended block.
 
 ## Service behaviour
 
@@ -69,7 +69,7 @@ trusting any field from the version-2, -3 or -4 blocks (4 = after 1.0.0 (83)). B
 
 | Field | Source / meaning |
 |---|---|
-| `packetVersion` | `CURRENT_VERSION` (3 since 0.99, 4 after 1.0.0 (83)). Reads as 0 from an older Car Companion |
+| `packetVersion` | `CURRENT_VERSION` (3 since 0.99, 4 after 1.0.0 (83), 5 after 1.0.0 (87)). Reads as 0 from an older Car Companion |
 | `vehicleSpeedKph` | Car speed PID (role `speed`), converted to km/h from mph when the PID is in mph |
 | `odometerKm` | Car odometer (role `odometer`), converted to km - diff two packets for distance |
 | `packMaxTempCelsius` | Hottest HV module (`Battery Max Temperature`) - high = DC charging will throttle |
@@ -100,6 +100,12 @@ trusting any field from the version-2, -3 or -4 blocks (4 = after 1.0.0 (83)). B
 | `tripFuelEconomyLPer100Km` | Average since connect or since a Route Planner trip started |
 | `cumulativeFuelUsedLiters` | Liters burned while Car Companion was reading this car, idling included. Only grows: trips, reconnects and app restarts don't reset it. Saved per adapter, so compare packets of the same car only. NaN until any burn is measured |
 | `coolantTempCelsius` / `oilTempCelsius` / `transTempCelsius` | `01 05` / `01 5C` / role `transTemp` (no standard PID, so NaN with the generic presets) |
+
+### Version 5 field (after Car Companion 1.0.0 (87), check `packetVersion >= 5`)
+
+| Field | Meaning |
+|---|---|
+| `vin` | The connected car's VIN: the way to tell which car this is, whatever either app calls it. **Blank** = the car doesn't report one, so match by `vehicleProfileId`. **null** = not asked yet (the first seconds of a connection) or not connected, so wait. Read on every connection. Don't log it, and store a hash rather than the number |
 
 - **Hybrids that don't plug in** are `"ice"` like any gas car. Their battery level is not sent: it
   isn't range anybody can plan with.

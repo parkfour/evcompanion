@@ -105,7 +105,7 @@ class BluetoothClassicObdTransport(context: Context) : ObdTransport {
             }
             DebugFileLogger.i(TAG, "TX: $command")
             val response = readUntilPrompt(inp, timeoutMillis)
-            DebugFileLogger.i(TAG, "RX: ${response.replace("\r", "\\r").replace("\n", "\\n")}")
+            DebugFileLogger.i(TAG, "RX: ${Vin.loggable(command, response)}")
             response
         } catch (e: IOException) {
             DebugFileLogger.e(TAG, "TX: $command -> I/O error: ${e.message}")

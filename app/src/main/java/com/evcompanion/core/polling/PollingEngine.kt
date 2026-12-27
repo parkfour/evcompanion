@@ -13,6 +13,7 @@ import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.obd.ObdTransport
 import com.evcompanion.core.obd.ObdTransportException
 import com.evcompanion.core.obd.ObdTransportFactory
+import com.evcompanion.core.obd.Vin
 import com.evcompanion.core.obd.dtc.DtcCode
 import com.evcompanion.core.obd.dtc.DtcClearResult
 import com.evcompanion.core.obd.dtc.DtcScanResult
@@ -193,6 +194,10 @@ class PollingEngine(
     /** Which standard PIDs the connected combustion car has, and its fuel; null = not known. */
     val carCheck: StateFlow<CarCheck?> = _carCheck.asStateFlow()
 
+    private val _vin = MutableStateFlow<String?>(null)
+    /** The connected car's VIN; blank when it doesn't report one, null until it has been asked. */
+    val vin: StateFlow<String?> = _vin.asStateFlow()
+
     private val _fuelReadings = MutableStateFlow(FuelReadings())
     /** A combustion car's fuel burn and consumption, for the telemetry packet. */
     val fuelReadings: StateFlow<FuelReadings> = _fuelReadings.asStateFlow()
@@ -350,6 +355,7 @@ class PollingEngine(
         _connectionState.value = ObdConnectionState.Connecting
         _adapterKey.value = key
         _carCheck.value = null
+        _vin.value = null
 
         val newTransport = transportFactory.create(key)
         transport = newTransport
@@ -378,11 +384,28 @@ class PollingEngine(
         ensurePolling()
 
         checkingData = true
-        return try {
+        val hasData = try {
             withTimeoutOrNull(DATA_TIMEOUT_MILLIS) { _obdValues.first { it.isNotEmpty() } } != null
         } finally {
             checkingData = false
         }
+        // Only a car that is awake can say who it is.
+        if (hasData) readVin()
+        return hasData
+    }
+
+    /** Read on every connection, as the adapter may have been moved to another car. */
+    private suspend fun readVin() {
+        val headers = activePreset?.queryGroups.orEmpty().mapNotNull { it.header?.takeIf(String::isNotBlank) }
+        val vin = try {
+            runDiagnosticRoutine { Vin.read(it, headers) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        _vin.value = vin.orEmpty()
+        DebugFileLogger.i(TAG, if (vin != null) "The car reports a VIN" else "The car doesn't report a VIN")
     }
 
     /** Another adapter means another car: nothing measured on the last one may carry over. */
@@ -435,6 +458,7 @@ class PollingEngine(
         driver = null
         _connectionState.value = ObdConnectionState.Disconnected
         _carCheck.value = null
+        _vin.value = null
         lock.withLock {
             lastKnownRaw.clear()
             forgetPolls()

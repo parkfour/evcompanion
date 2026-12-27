@@ -178,6 +178,10 @@ class PollingEngineTest {
         assertTrue(commandsAfterFirst.contains("220101"))
         assertTrue(commandsAfterFirst.contains("221001"))
 
+        // Asking for the VIN after the first data moved the header; one cycle settles it again.
+        advanceTimeBy(PollingEngine.FAST_POLL_INTERVAL_MILLIS + 20)
+        runCurrent()
+
         // Advance by FAST_POLL_INTERVAL_MILLIS so the next fast cycle triggers
         fakeTransport.sentCommands.clear()
         advanceTimeBy(PollingEngine.FAST_POLL_INTERVAL_MILLIS + 20)
@@ -581,6 +585,21 @@ class PollingEngineTest {
         assertEquals(null, engine.fuelReadings.value.litersPerHour)
         assertEquals(null, engine.fuelReadings.value.cumulativeLiters)
         engine.disconnect()
+    }
+
+    @Test
+    fun `the VIN is read once data flows, and is blank for a car that keeps it to itself`() = runTest {
+        val vinReply = "014\r0:4902014B4D38\r1:54455354544553\r2:54313233343536"
+        val (engine, transport) = driveGasCar("010D" to "41 0D 60", "012F" to "41 2F 80", "0902" to vinReply)
+        assertEquals("KM8TESTTEST123456", engine.vin.value)
+        assertEquals(1, transport.sentCommands.count { it == "0902" })
+        assertTrue(transport.sentCommands.indexOf("012F") < transport.sentCommands.indexOf("0902"))
+        engine.disconnect()
+        assertEquals(null, engine.vin.value)
+
+        val (silent, _) = driveGasCar("010D" to "41 0D 60", "012F" to "41 2F 80")
+        assertEquals("", silent.vin.value)
+        silent.disconnect()
     }
 
     @Test

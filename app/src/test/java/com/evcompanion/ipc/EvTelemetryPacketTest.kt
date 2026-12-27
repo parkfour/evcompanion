@@ -183,7 +183,7 @@ class EvTelemetryPacketTest {
     @Test
     fun `a combustion car sends its fuel, engine and shared values`() {
         val p = buildGas()
-        assertEquals(4, p.packetVersion)
+        assertEquals(5, p.packetVersion)
         assertEquals("ice", p.powertrain)
         assertEquals("gasoline", p.fuelType)
         assertTrue(p.obdConnected)

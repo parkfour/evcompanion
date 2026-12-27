@@ -257,6 +257,7 @@ class EvTelemetryBroadcastService : Service() {
                 nowMillis = System.currentTimeMillis(),
                 sensorValues = engine.sensorValues(),
                 fuel = engine.fuelReadings.value,
+                vin = engine.vin.value,
             )
         }
 
@@ -270,6 +271,7 @@ class EvTelemetryBroadcastService : Service() {
             nowMillis: Long,
             sensorValues: Map<String, DecodedValue> = emptyMap(),
             fuel: FuelReadings = FuelReadings(),
+            vin: String? = null,
         ): EvTelemetryPacket {
             fun entry(c: List<String>) = resolveRow(rowNames, c)?.let { values[it] }
             fun read(c: List<String>) = entry(c)?.value
@@ -322,6 +324,7 @@ class EvTelemetryBroadcastService : Service() {
                 coolantTempCelsius = ice(profile.roles.coolantTemp).f(),
                 oilTempCelsius = ice(profile.roles.oilTemp).f(),
                 transTempCelsius = ice(profile.roles.transTemp).f(),
+                vin = vin,
             )
         }
 

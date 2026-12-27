@@ -206,7 +206,7 @@ class BleObdTransport(private val context: Context) : ObdTransport {
             // few seconds - too short a timeout here caused every query to fail with
             // a timeout/STOPPED cascade during actual in-car testing (see project notes).
             val response = withTimeout(timeoutMillis) { deferred.await() }
-            DebugFileLogger.i(TAG, "RX: ${response.replace("\r", "\\r").replace("\n", "\\n")}")
+            DebugFileLogger.i(TAG, "RX: ${Vin.loggable(command, response)}")
             response
         } catch (e: TimeoutCancellationException) {
             DebugFileLogger.e(TAG, "TX: $command -> Timed out waiting for response")
