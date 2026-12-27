@@ -61,6 +61,7 @@ object ObdbConverter {
             if (command.optBoolean("dbg") || !matchesYear(command.optJSONObject("filter"), year)) continue
             val wanted = command.optJSONArray("signals")?.objects().orEmpty()
                 .filter { !it.optBoolean("hidden") && matchesYear(it.optJSONObject("filter"), year) }
+                .filterNot { kind in GASOLINE && DIESEL_ONLY.containsMatchIn(it.optString("name")) }
             val request = request(command)
             val address = address(command)
             if (request == null || address == null) {
@@ -353,6 +354,17 @@ object ObdbConverter {
         "stateOfCharge" to Target("000_Hybrid Battery Level", "%"),
         "tractionBatteryVoltage" to Target("000_Hybrid Battery Voltage", "V"),
         "tractionBatteryCurrent" to Target("000_Hybrid Battery Current", "A"),
+    )
+
+    private val GASOLINE = setOf(CarKind.GAS, CarKind.HYBRID)
+
+    /**
+     * One OBDb file covers every engine of a model, and a gas engine answers the diesel requests with
+     * meaningless numbers. ponytail: matched by name, as OBDb has no fuel field; a gas car that does
+     * have a particulate filter loses it. Wastegate and charge air stay, since many gas cars have a turbo.
+     */
+    private val DIESEL_ONLY = Regex(
+        "\\b(soot|particulate|DPF|variable geometry|VGT|diesel|glow plugs?|DEF|SCR)\\b", RegexOption.IGNORE_CASE,
     )
 
     /** Standard PIDs many combustion cars don't answer; the rest are required by law, so they stay. */

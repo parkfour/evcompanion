@@ -167,6 +167,20 @@ class ObdbConverterTest {
     }
 
     @Test
+    fun `diesel-only signals are left out for gas and hybrid cars`() {
+        val diesel = listOf(
+            "Soot load", "Simulated particulate mass stored", "Particulate filter regeneration count",
+            "Variable geometry turbo actuator commanded position", "Glow plug lamp status", "Commanded DEF dosing",
+        )
+        val shared = listOf("Wastegate position sensor", "Charge air temperature", "Regen braking torque", "Variable valve timing oil pressure")
+        val commands = command((diesel + shared).joinToString { """{"id": "X", "name": "$it", "fmt": {"len": 8}}""" })
+        fun imported(kind: CarKind) = rows(convert(commands, kind)).keys.filter { it.startsWith("001_") }.map { it.drop(4) }
+        assertEquals(shared, imported(CarKind.GAS))
+        assertEquals(shared, imported(CarKind.HYBRID))
+        assertEquals(diesel + shared, imported(CarKind.DIESEL))
+    }
+
+    @Test
     fun `names are safe for a CSV and unique`() {
         val signal = """{"id": "X", "name": "Pressure, \"front\" {a}", "fmt": {"len": 8}}"""
         val rows = rows(convert(command("$signal, $signal")))

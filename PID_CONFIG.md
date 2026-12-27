@@ -24,6 +24,7 @@ download `signalsets/v3/default.json` and import it with the same button (or pas
 
 * keeps the signals that apply to that year, plus the standard OBD-II ones for that kind of car;
 * gives speed, odometer, state of charge, tires, temperatures and so on the names the dashboards look up;
+* leaves out diesel-only signals (soot, particulate filter, variable-geometry turbo) for gas and hybrid cars;
 * sets up the matching vehicle profile (reply addresses, polling limits, gas or electric), so there is nothing else to import.
 
 Signals OBDb hasn't confirmed for your year are included and simply show no value if the car doesn't answer.
