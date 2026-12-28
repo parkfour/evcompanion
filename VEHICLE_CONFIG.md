@@ -20,7 +20,8 @@ applies to the **currently selected preset**, and stays until you tap **Reset to
 
 For the selected preset, the first of these that exists wins:
 
-1. A profile you imported for that preset.
+1. A profile you imported for that preset. Importing an OBDb file creates one for you (see
+   [PID_CONFIG.md](PID_CONFIG.md)).
 2. The profile bundled with the app for that preset (e.g. `vehicles/ioniq5_awd_77kwh.json`).
 3. The bundled generic profile (`vehicles/default.json`): standard OBD-II only, default polling
    speeds, no automatic charging detection.

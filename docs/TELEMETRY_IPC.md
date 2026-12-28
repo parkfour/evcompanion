@@ -22,7 +22,7 @@ Subscriber Gradle: `buildFeatures { aidl = true }` plus the `org.jetbrains.kotli
 of the interface. Never reorder or remove anything. Older subscribers then keep working, though
 they need the new `EvTelemetryPacket.kt` to see new fields.
 
-**Mixed versions:** a subscriber built with a newer `EvTelemetryPacket.kt` than the installed EV
+**Mixed versions:** a subscriber built with a newer `EvTelemetryPacket.kt` than the installed Car
 Companion reads every field the older app didn't write as **0** (Android's past-the-end parcel
 read), not NaN or the Kotlin default. Check `packetVersion` (0 = pre-0.18, 2 = 0.18+, 3 = 0.99+) before
 trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = after 1.0.0 (87)). Bump `CURRENT_VERSION` with each appended block.
@@ -43,8 +43,8 @@ trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = af
   no dashboard page shows them. With no subscribers it does nothing.
 - `requestOpenDashboard()` (oneway, appended in 0.22.0): posts a "Back to Car Companion" heads-up
   on the car screen; tapping it opens Car Companion's car app. For a "back to the dashboard"
-  button in another car app - Android Auto won't let one car app start another. Older EV
-  Companions ignore the call; nothing shows if Car Companion's notifications are off.
+  button in another car app - Android Auto won't let one car app start another. Older
+  versions ignore the call; nothing shows if Car Companion's notifications are off.
 
 ## Packet fields and their gotchas
 

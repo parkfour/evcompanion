@@ -21,10 +21,13 @@ Wh/mi, Wh/km) and fuel economy (US MPG, UK MPG, L/100km, km/L).
 
 Built and tested against a Hyundai IONIQ 5 (AWD, 77.4 kWh pack). Presets (with vehicle profiles
 and, where the layout differs, tailored dashboards) also ship for the IONIQ 6, Kia EV6/EV9,
-Genesis GV60, Kona/Niro/Soul EV 64 kWh, Ford Mustang Mach-E and F-150 Lightning, VW ID.4, and a
-`generic_ev.csv` SAE preset, but PID coverage and formulas for every car other than the IONIQ 5
+Genesis GV60, IONIQ 5 RWD, Kona/Niro/Soul EV 64 kWh, Kona Electric 2024 65 kWh, Ford Mustang Mach-E
+and F-150 Lightning, VW ID.4, Chevrolet Bolt EV and Equinox EV, Porsche Taycan, Polestar 2, BMW i4, and a
+`generic_ev.csv` SAE preset, but PID coverage and formulas for every bundled EV other than the IONIQ 5 AWD
 are unverified. `generic_obd2_gas.csv`, `generic_obd2_diesel.csv` and `generic_obd2_hybrid.csv` cover combustion cars with
-standard OBD-II PIDs only; no car supports all of them, and the missing ones show `--`.
+standard OBD-II PIDs only; no car supports all of them, and the missing ones show `--`. For
+many other cars the app can import an [OBDb](https://github.com/OBDb) signal set, which adds the car's own
+values such as tire pressures and transmission temperature (tested with a 2024 Chrysler Pacifica).
 
 ## Screenshots
 
@@ -90,12 +93,15 @@ Phone app:
 - **Car check** (`core.obd.CarCheck`) - with a combustion car the app asks on connect which standard
   PIDs it has (`0100`, `0120`...) and its fuel type (`0151`). PIDs it doesn't have are tried only
   every 5 minutes, and the phone app suggests another generic preset if that fits better.
+- **VIN** (`core.obd.Vin`) - read on each connection and shared with EV Route Planner so it knows which car
+  this is. It isn't saved, and is hidden in debug logs.
 - **EV Route Planner link** - streams live data to the planner for EVs and combustion cars, and
   shows its trip on the dashboard. See [docs/TELEMETRY_IPC.md](docs/TELEMETRY_IPC.md).
 
 ## Using it
 
-1. Plug an ELM327-compatible Bluetooth adapter into the car's OBD-II port.
+1. Plug an ELM327-compatible Bluetooth adapter into the car's OBD-II port. On first launch the app explains
+   why it asks for location (nearby stations); it works without it, and asks only once.
 2. In the phone app's **Connect** tab, open **Add an adapter**: classic
    Bluetooth adapters must be paired in Android's Bluetooth settings first (likely OBD adapters
    are listed first; watches, audio and phones go under **Other paired devices**); BLE adapters are
@@ -115,8 +121,8 @@ Phone app:
    a saved car to give it the setup chosen here. The compatibility card
    under the picker lists dashboard tiles the preset can't fill and extra sensors it offers;
    **Use tailored vehicle layout** (when shown) swaps in that car's bundled dashboard.
-4. Open Car Companion from the Android Auto launcher in the car. Install it from the Play track
-   or as the sideload APK; see "Android Auto category" below.
+4. Open Car Companion from the Android Auto launcher in the car. Install it from Google
+   Play: cars don't show the sideload APK (see "Sideload APK" below).
 
 ### Bring your own car
 
@@ -125,8 +131,9 @@ They persist across restarts until you choose otherwise.
 
 - **PID file** - a Torque Pro-style custom-PID CSV
   (`Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header`). Use
-  **Import local PID file (CSV)**, or **Enter URL of PID file...** in the preset picker to
-  download one (128 KB max); the import becomes the active preset. Re-importing a
+  **Import local PID file (CSV or OBDb)**, or **Enter URL of PID file...** in the preset picker to
+  download one (512 KB max); the import becomes the active preset. It also takes an
+  [OBDb](https://github.com/OBDb) signal set (JSON); see [PID_CONFIG.md](PID_CONFIG.md). Re-importing a
   file with the same name replaces it, and imported presets can be deleted. See
   `app/src/main/assets/presets/` for examples.
 - **Dashboard layout** - a JSON file with `pages` (each a list of `tiles`),
@@ -217,7 +224,7 @@ same key, or testers can't install an update over their current copy, so back th
 **The sideload APK does not appear in a car.** Android Auto on the phone rejects every app not
 installed from Play (`CAR.VALIDATOR: Package DENIED` in logcat), whatever its category, even
 with "Unknown sources" on. The APK is for the phone app and the Desktop Head Unit; in a car,
-install from the Play testing track.
+install from Google Play.
 
 ### Testing Android Auto without a car
 
@@ -297,7 +304,7 @@ so older Android Auto hosts can't run it). The trade-offs:
 ## Status
 
 Version 1.0.0, distributed on Google Play (`com.parkfour.evcompanion`). Developed and tested in an
-IONIQ 5 AWD; presets for other cars may not have been tested in one yet. Also built as a sideload
+IONIQ 5 AWD, with the gas-car side checked in a 2024 Chrysler Pacifica; presets for other cars may not have been tested in one yet. Also built as a sideload
 APK for the phone and the Desktop Head Unit (real cars only show the Play build).
 
 ## Privacy
