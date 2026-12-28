@@ -123,7 +123,7 @@ class PresetRepository(private val context: Context) {
 
     class DownloadedFile(val name: String, val text: String)
 
-    /** Downloads a PID file (Torque CSV or OBDb JSON) from [urlString] over HTTP/HTTPS, without importing it. */
+    /** Downloads a PID file (Torque CSV or OBDb JSON) from [urlString] over HTTPS (Android blocks plain HTTP), without importing it. */
     suspend fun downloadPidFile(urlString: String, customName: String? = null): Result<DownloadedFile> = withContext(Dispatchers.IO) {
         runCatching {
             val url = java.net.URL(urlString)

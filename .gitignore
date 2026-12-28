@@ -23,3 +23,5 @@ graphify-out/
 CLAUDE.md
 .rtk/
 .gitattributes
+
+__pycache__/

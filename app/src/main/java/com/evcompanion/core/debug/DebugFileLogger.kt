@@ -33,14 +33,13 @@ object DebugFileLogger {
 
     private const val PREFS = "debug_prefs"
     private const val ENABLED_KEY = "debug_features_enabled"
-    private const val DEFAULT_ENABLED = true
+    private const val DEFAULT_ENABLED = false
     private const val TINY_LOG_BYTES = 4096L
 
     private val _enabled = MutableStateFlow(DEFAULT_ENABLED)
     /**
-     * The "Enable debugging features" toggle. On by default while the app is in testing, so a
-     * tester's first "it doesn't work" report already carries a log (GPS stays a separate opt-in,
-     * see [gpsEnabled]). Off: logcat still gets every line, but nothing is written to the capture
+     * The "Enable debugging features" toggle. Off by default (PRIVACY.md says so too); GPS is a
+     * separate opt-in, see [gpsEnabled]. Off: logcat still gets every line, but nothing is written to the capture
      * file and the phone UI hides the share/replay actions. Persisted once flipped.
      */
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()

@@ -139,7 +139,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Enter the URL (HTTP/HTTPS) of a Torque-compatible CSV PID file or an OBDb signal set (JSON). It will be downloaded, parsed, and compared with the dashboard.",
+                        "Enter the URL (HTTPS) of a Torque-compatible CSV PID file or an OBDb signal set (JSON). It will be downloaded, parsed, and compared with the dashboard.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     OutlinedTextField(
@@ -861,6 +861,10 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                     onClick = { uriHandler.openUri("https://github.com/parkfour/evcompanion#vehicle-data-sources") },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Vehicle data sources") }
+                TextButton(
+                    onClick = { uriHandler.openUri("https://parkfour.com/apps/evcompanion/privacy.html") },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Privacy policy") }
             }
         }
     }

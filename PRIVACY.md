@@ -1,6 +1,6 @@
 # Car Companion Privacy Policy
 
-Effective date: December 23, 2026
+Effective date: December 28, 2026
 
 The published copy of this policy is at https://parkfour.com/apps/evcompanion/privacy.html.
 
@@ -62,8 +62,8 @@ devices so that you can pick them. It remembers only the devices you picked, and
 transmit the list, except inside a debug log you choose to send (see below).
 
 ### Debug logs and feedback (only if you choose to send them)
-Debug logging is on by default and can be turned off in settings.
-The app saves logs of the data exchanged with your adapter and sensors in the app's private
+Debug logging is off by default. If you turn on "Enable debugging features" in settings,
+the app saves logs of the data exchanged with your adapter and sensors in the app's private
 storage on your phone. It keeps only the most recent few sessions. These logs may contain
 vehicle data, the locations of chargers and gas stations you navigated to, and the names and partial addresses
 of nearby Bluetooth devices seen when you scan. GPS positions are logged only if you turn on
