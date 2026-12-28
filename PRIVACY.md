@@ -87,8 +87,9 @@ by Park Four can connect, and the data does not leave your phone through this li
 
 ### Settings
 Your app settings (chosen vehicle preset, dashboard layout, and up to ten saved adapters
-with the name and setup you gave each car) are stored only
-on your device.
+with the name and setup you gave each car) are stored on
+your device. If Android backup is turned on, Android may also save a copy of the app's settings,
+imported files and debug logs to your Google account.
 
 ## What we don't do
 - We don't sell or rent your information.
@@ -96,10 +97,12 @@ on your device.
 - We don't require an account or collect your name, email address or contact list.
 
 ## How to delete your data
-Car Companion has no accounts, and everything the app stores is on your device.
+Car Companion has no accounts, and what the app stores is on your device, plus any copy Android
+backup made in your Google account.
 
 1. **Data on your phone:** go to Android Settings > Apps > Car Companion > Storage >
-   Clear storage, or uninstall the app. This removes all vehicle data, debug logs and settings.
+   Clear storage, or uninstall the app. This removes all vehicle data, debug logs and settings
+   from the phone. You can delete a backup copy in your Google account's backup settings.
 2. **Feedback or debug logs you emailed to us:** email apps@parkfour.com with the subject
    "Delete my Car Companion data" from the address you sent them from. We will delete those
    emails and their attachments within 30 days and confirm by reply.
