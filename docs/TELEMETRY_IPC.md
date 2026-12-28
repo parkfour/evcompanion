@@ -97,7 +97,7 @@ trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = af
 | `fuelLevelPercent` | Tank level 0-100 (`01 2F`) |
 | `fuelRateLitersPerHour` | Fuel burn: the car's own figure (`01 5E`), else from mass air flow (`01 10`). A diesel's air flow also needs its air-fuel ratio (`01 44`), otherwise NaN |
 | `currentFuelEconomyLPer100Km` | Instant consumption smoothed over about 5 s; **NaN below 5 km/h**, 0 while coasting on fuel cut-off or, in a hybrid, with the engine off |
-| `tripFuelEconomyLPer100Km` | Average since connect or since a Route Planner trip started |
+| `tripFuelEconomyLPer100Km` | Average since connect or since a Trip Companion trip started |
 | `cumulativeFuelUsedLiters` | Liters burned while Car Companion was reading this car, idling included. Only grows: trips, reconnects and app restarts don't reset it. Saved per adapter, so compare packets of the same car only. NaN until any burn is measured |
 | `coolantTempCelsius` / `oilTempCelsius` / `transTempCelsius` | `01 05` / `01 5C` / role `transTemp` (no standard PID, so NaN with the generic presets) |
 

@@ -26,7 +26,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Binds EV Route Planner's RouteTripBroadcastService (same binding pattern as the planner's
+ * Binds Trip Companion's RouteTripBroadcastService (same binding pattern as the planner's
  * CompanionIpcSource) and publishes the trip as virtual PIDs into [PollingEngine].
  */
 class RoutePlannerRepository(

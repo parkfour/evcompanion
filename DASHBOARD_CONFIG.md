@@ -55,7 +55,7 @@ works with presets that number their rows and ones that don't.
 | `backgroundColorRules` | Object | Card background color, e.g. red when a fault flag is set (see Color rules). |
 | `hero` | Object | What the tile shows when promoted to the big slot (see Hero). |
 | `detail` | String | Id of a `detailViews` entry, opened by tapping the tile once it is already the hero. |
-| `when` | String | Makes the tile conditional. `"route_planner"`: shown only while EV Route Planner is linked and streaming. `"hybrid"`: shown only if the vehicle profile says `"hybrid": true`. |
+| `when` | String | Makes the tile conditional. `"route_planner"`: shown only while Trip Companion is linked and streaming. `"hybrid"`: shown only if the vehicle profile says `"hybrid": true`. |
 | `replaces` | String | With `when`: id of a tile on the same page this one stands in for while the condition holds (the other tile comes back when it doesn't). If that tile isn't on the page, this one just appears in its own spot. |
 | `showUnits` | Boolean | Show units next to numbers (default `true`). |
 | `extraNeedles` | Array of names | Extra PIDs to poll while this tile's page is showing, even though the tile doesn't display them. Use it when the app needs a value for logic, e.g. the Diagnostics tile polls speed and gear so clearing codes can check the car is parked. |

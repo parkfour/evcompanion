@@ -24,7 +24,7 @@ you choose to share a debug log (see below).
 
 The app also reads your vehicle identification number (VIN), if your car reports it, only to tell
 your cars apart. The app does not save it, leaves the car's reply out of debug logs, and shares it
-only with EV Route Planner on the same phone (see "Other Park Four apps on your phone").
+only with Trip Companion on the same phone (see "Other Park Four apps on your phone").
 
 ### Location
 With your permission, the app uses your device's location to show EV charging stations
@@ -77,11 +77,11 @@ send it yourself. Feedback emails go to apps@parkfour.com. We use them only to d
 problems and improve the app, and will delete them on request.
 
 ### Other Park Four apps on your phone
-If you also install EV Route Planner (another Park Four app), the two apps can exchange data
+If you also install Trip Companion (another Park Four app, previously named EV Route Planner), the two apps can exchange data
 directly on your phone: Car Companion shares live vehicle data with it, and shows your planned
 trip (destination, distance, arrival time and expected battery level) from it. For a gas or diesel
 car the live data includes fuel level, fuel use and engine temperatures. It also includes the VIN, so
-that EV Route Planner knows which of your cars is connected; that app saves only a one-way
+that Trip Companion knows which of your cars is connected; that app saves only a one-way
 fingerprint of it, not the number. Only apps signed
 by Park Four can connect, and the data does not leave your phone through this link.
 

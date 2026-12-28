@@ -31,7 +31,7 @@
     <uses-permission android:name="com.parkfour.evrouteplanner.permission.READ_ROUTE_PLAN" />
     <uses-permission android:name="com.parkfour.evrouteplanner.debug.permission.READ_ROUTE_PLAN" />
 
-    <!-- Package visibility for EV Route Planner -->
+    <!-- Package visibility for Trip Companion -->
     <queries>
         <package android:name="com.parkfour.evrouteplanner" />
         <package android:name="com.parkfour.evrouteplanner.debug" />

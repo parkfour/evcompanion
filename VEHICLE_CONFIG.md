@@ -93,7 +93,7 @@ row called `000_Battery Current`.
 | `fuelLevel` | `["Fuel Level"]` | The low-fuel marking, in %. |
 | `rpm` | `["Engine RPM"]` | Checking that the car answers, and telling when the engine is off (hybrids, start-stop): no fuel is counted then. |
 
-`coolantTemp`, `oilTemp` and `transTemp` (in °C) are sent to EV Route Planner. `intakeTemp`, `boostOrMap`, `barometricPressure` and
+`coolantTemp`, `oilTemp` and `transTemp` (in °C) are sent to Trip Companion. `intakeTemp`, `boostOrMap`, `barometricPressure` and
 `batteryVoltage` are accepted too, but nothing uses them yet: the dashboard finds those values by PID name.
 
 A minimal gas-car profile: `{ "name": "My van", "powertrain": "ice", "fuelType": "gasoline" }`

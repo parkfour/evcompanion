@@ -439,7 +439,7 @@ class PollingEngine(
         _connectionState.value = ObdConnectionState.Error(error)
     }
 
-    /** Restarts TRIP / TRIP AVG from the next readings (a Route Planner trip just started). */
+    /** Restarts TRIP / TRIP AVG from the next readings (a Trip Companion trip just started). */
     fun resetTripEfficiency() {
         efficiencyTracker.reset()
         fuelEconomyTracker.reset()

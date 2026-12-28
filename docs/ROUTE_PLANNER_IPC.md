@@ -1,6 +1,6 @@
-# Route Planner IPC (EV Route Planner -> Car Companion)
+# Trip Companion IPC (Trip Companion -> Car Companion)
 
-EV Route Planner (`com.parkfour.evrouteplanner`) streams live trip navigation, calculated efficiency, projected arrival State of Charge (SoC), upcoming charger occupancy, reroute recommendations, and road-trip statistics back to Car Companion over an AIDL bound service: `com.parkfour.evrouteplanner.ipc.RouteTripBroadcastService`.
+Trip Companion (`com.parkfour.evrouteplanner`) streams live trip navigation, calculated efficiency, projected arrival State of Charge (SoC), upcoming charger occupancy, reroute recommendations, and road-trip statistics back to Car Companion over an AIDL bound service: `com.parkfour.evrouteplanner.ipc.RouteTripBroadcastService`.
 
 This reverse channel allows Car Companion's in-car dashboard (Android Auto and phone UI) to present rich route-planning intelligence alongside vehicle OBD telemetry.
 
@@ -10,7 +10,7 @@ This reverse channel allows Car Companion's in-car dashboard (Android Auto and p
 
 The AIDL contract resides under package `com.parkfour.evrouteplanner.ipc` and is mirrored byte-for-byte in both repositories:
 
-| File | EV Route Planner | Car Companion |
+| File | Trip Companion | Car Companion |
 |---|---|---|
 | `RouteTripPacket.aidl` | `app/src/main/aidl/com/parkfour/evrouteplanner/ipc/RouteTripPacket.aidl` | `app/src/main/aidl/com/parkfour/evrouteplanner/ipc/RouteTripPacket.aidl` |
 | `IRouteTripCallback.aidl` | `app/src/main/aidl/com/parkfour/evrouteplanner/ipc/IRouteTripCallback.aidl` | `app/src/main/aidl/com/parkfour/evrouteplanner/ipc/IRouteTripCallback.aidl` |
@@ -132,4 +132,4 @@ These signals are recognized as virtual by `PresetCompatibilityAnalyzer`, mainta
 - **Arrived**: for 3 h after the planner ends a trip on arrival (`hasActiveTrip = false`, recent `lastTripEndedEpochMs`), the tile and hero show ARRIVED with the destination, arrival SoC vs the planned arrival SoC, distance/duration and charging.
 - **Gas and diesel cars**: the tile takes the 12V battery's place on Drive while linked. Battery, energy and charging figures are dropped (`RouteTripPacket.withoutBattery()`), leaving destination, distance, arrival time, next stop and conditions. The packet has no fuel fields yet, so there is no fuel at arrival.
 - **Staleness**: If no packet arrives for 15 s (after one `getLatestTrip()` retry), the trip is cleared rather than shown frozen.
-- Route Planner values are excluded from `EvTelemetryPacket.sensorValues`, so they are never echoed back to the planner.
+- Trip Companion values are excluded from `EvTelemetryPacket.sensorValues`, so they are never echoed back to the planner.

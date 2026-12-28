@@ -2020,7 +2020,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     textSize = (h * 0.09f).coerceIn(11f, 18f)
                     typeface = activeTheme.labelTypeface
                 }
-                canvas.drawText(ellipsize(idlePaint, "Route Planner Idle", textW), rect.exactCenterX(), rect.exactCenterY(), idlePaint)
+                canvas.drawText(ellipsize(idlePaint, "Trip Companion Idle", textW), rect.exactCenterX(), rect.exactCenterY(), idlePaint)
             }
         }
     }
@@ -2174,11 +2174,11 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     textSize = (h * 0.07f).coerceIn(13f, 22f)
                     typeface = activeTheme.labelTypeface
                 }
-                canvas.drawText("Route Planner Idle", inner.exactCenterX(), inner.exactCenterY() - 10f, idlePaint)
+                canvas.drawText("Trip Companion Idle", inner.exactCenterX(), inner.exactCenterY() - 10f, idlePaint)
                 val subIdlePaint = Paint(idlePaint).apply {
                     textSize = (h * 0.05f).coerceIn(11f, 16f)
                 }
-                canvas.drawText("Plan a trip in EV Route Planner to see live progress", inner.exactCenterX(), inner.exactCenterY() + 20f, subIdlePaint)
+                canvas.drawText("Plan a trip in Trip Companion to see live progress", inner.exactCenterX(), inner.exactCenterY() + 20f, subIdlePaint)
             }
         }
     }

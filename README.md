@@ -93,9 +93,9 @@ Phone app:
 - **Car check** (`core.obd.CarCheck`) - with a combustion car the app asks on connect which standard
   PIDs it has (`0100`, `0120`...) and its fuel type (`0151`). PIDs it doesn't have are tried only
   every 5 minutes, and the phone app suggests another generic preset if that fits better.
-- **VIN** (`core.obd.Vin`) - read on each connection and shared with EV Route Planner so it knows which car
+- **VIN** (`core.obd.Vin`) - read on each connection and shared with Trip Companion so it knows which car
   this is. It isn't saved, and is hidden in debug logs.
-- **EV Route Planner link** - streams live data to the planner for EVs and combustion cars, and
+- **Trip Companion link** - streams live data to the planner for EVs and combustion cars, and
   shows its trip on the dashboard. See [docs/TELEMETRY_IPC.md](docs/TELEMETRY_IPC.md).
 
 ## Using it

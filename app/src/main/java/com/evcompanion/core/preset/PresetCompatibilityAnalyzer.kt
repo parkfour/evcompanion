@@ -64,7 +64,7 @@ object PresetCompatibilityAnalyzer {
                 upper.contains("ENGINE OFF") ||
                 upper.contains("DTC CODE COUNT") ||
                 upper.contains("DTC SCANNED CLEAN") ||
-                // Streamed from EV Route Planner over IPC.
+                // Streamed from Trip Companion over IPC.
                 com.evcompanion.core.route.RoutePlannerRepository.PID_NAMES.any { it.equals(name, ignoreCase = true) } ||
                 // Bluetooth sensor values ("BM6 Voltage", "Ruuvi-2 Pressure"...) - not from the preset.
                 com.evcompanion.core.sensors.SensorDrivers.all.any { upper.startsWith(it.label.uppercase()) }
