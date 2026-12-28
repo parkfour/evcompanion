@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert an OBDb signal set (https://github.com/OBDb, CC BY-SA 4.0) into an EV Companion
+"""Convert an OBDb signal set (https://github.com/OBDb, CC BY-SA 4.0) into a Car Companion
 preset CSV plus the "ecus" block of its vehicle profile.
 
     python3 -I tools/obdb_to_preset.py <spec.json> <obdb default.json> <out.csv> <out-vehicle.json>

@@ -87,7 +87,7 @@ class EvTelemetryBroadcastService : Service() {
     }
 
     /**
-     * The planner's "EV Companion" button: a heads-up on the car screen whose tap opens our car
+     * The planner's "Car Companion" button: a heads-up on the car screen whose tap opens our car
      * app (a car app may open itself from a CarPendingIntent, not another app). Thread-safe.
      */
     private fun postOpenDashboardAlert() {

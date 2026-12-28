@@ -1,6 +1,6 @@
 # Car Companion
 
-An Android Auto OBD-II dashboard for EV and gas vehicles (formerly EV Companion). It reads live
+An Android Auto OBD-II dashboard for EV and gas vehicles. It reads live
 data over the car's OBD-II port (via a Bluetooth ELM327-style adapter) and renders a custom,
 hand-drawn dashboard on the car's own screen.
 
