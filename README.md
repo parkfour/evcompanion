@@ -15,6 +15,18 @@ Genesis GV60, Kona/Niro/Soul EV 64 kWh, Ford Mustang Mach-E and F-150 Lightning,
 `generic_ev.csv` SAE preset, but PID coverage and formulas for every car other than the IONIQ 5
 are unverified.
 
+## State of this repository
+
+- **`main`** is EV Companion 0.20.1 (version code 71), the version on Google Play
+  (`com.parkfour.evcompanion`).
+- **`feat/car-companion`** is the later work, up to 1.0.0 (version code 91): gas, diesel and hybrid
+  cars, more vehicle presets, importing OBDb signal sets, nearby gas stations and several saved cars.
+  Google Play didn't accept that version for Android Auto, so it isn't published there.
+
+`main` was moved back to 0.20.1 on 2026-12-31 with an ordinary commit, so the later work is also in its
+history. Git therefore considers the branch already merged: to bring all of it back, revert the
+"back to 0.20.1" commit rather than merging the branch.
+
 ## Screenshots
 
 Android Auto (Desktop Head Unit at a wide car-screen size, replaying a recorded IONIQ 5 drive).
@@ -47,7 +59,7 @@ Phone app:
   layout JSON with your own tile configuration. Both stay in effect across restarts
   until you pick something else (or tap "Reset to default"), so a non-IONIQ 5 owner
   can tune the app for their car. OBD capture logging, log sharing, and drive replay
-  are behind the "Enable debugging features" switch on the Preset tab (off by default).
+  are behind the "Enable debugging features" switch on the Preset tab (on by default).
 - **Polling engine** (`core.polling`) - queries the adapter for whichever PIDs the
   active preset and dashboard currently need, at three priority tiers (fast/medium/
   slow) so the active screen stays responsive without flooding the vehicle's CAN
@@ -112,7 +124,7 @@ Both persist across restarts until you choose otherwise.
 
 ### Debugging features
 
-Turn on **Enable debugging features** (Preset tab) to:
+**Enable debugging features** (Preset tab, on by default) lets you:
 
 - write every adapter command/response to a capture log (`obd_debug_*.txt`, last 5 kept),
 - share the current log via the Android share sheet, and
@@ -121,7 +133,7 @@ Turn on **Enable debugging features** (Preset tab) to:
   (off by default) captures also record GPS fixes (`LOC:` lines, so a shared log contains your
   route); replay moves the app's own location (nearby chargers) along them. Logs without `LOC:` lines keep the phone's real location.
 
-It is off by default; with it off, logs still go to logcat but nothing is written to disk.
+With it off, logs still go to logcat but nothing is written to disk.
 
 ## Building
 
@@ -250,17 +262,11 @@ so older Android Auto hosts can't run it). The trade-offs:
   pushing a second map-template screen - all views render in place on one
   screen - but this is a workaround for an observed host behavior, not a
   guaranteed-universal one.
-- **Multi-vehicle support is basic.** Only two bundled presets exist; other cars
-  need a user-imported PID CSV, dashboard JSON and vehicle profile.
+- **Multi-vehicle support is basic.** Only the IONIQ 5 preset is tested; cars without a bundled
+  preset need a user-imported PID CSV, dashboard JSON and vehicle profile.
 - **Requires an ELM327-compatible Bluetooth OBD-II adapter** (classic or BLE).
   BLE support covers the common GATT layouts (Vgate iCar Pro, FFF0/FFE0 clones);
   others fall back to a generic characteristic scan, which usually but not always works.
-
-## Status
-
-Version 0.17.0. Actively developed for one vehicle and a small group of testers on Google Play
-closed (alpha) testing (`com.parkfour.evcompanion`). Also built as a sideload APK for the
-phone and the Desktop Head Unit. Not yet submitted to Google Play for public distribution.
 
 ## Privacy
 
