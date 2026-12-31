@@ -17,16 +17,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -52,12 +54,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.evcompanion.core.debug.DebugFileLogger
+import com.evcompanion.core.preset.Preset
 import com.evcompanion.core.preset.TileCompatibilityStatus
-import com.evcompanion.core.obd.ObdConnectionState
-import com.evcompanion.core.units.FuelEconomyUnit
-import com.evcompanion.core.vehicle.VehicleProfile.FuelType
 import com.evcompanion.phone.viewmodel.MainViewModel
-import com.evcompanion.phone.viewmodel.SavedCar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,11 +65,6 @@ import kotlinx.coroutines.withContext
 @Composable
 fun PresetPickerScreen(viewModel: MainViewModel) {
     val presets by viewModel.presets.collectAsState()
-    val connectionState by viewModel.connectionState.collectAsState()
-    val savedCars by viewModel.savedCars.collectAsState()
-    val vehicleProfile by viewModel.vehicleProfile.collectAsState()
-    val isIce = vehicleProfile.isIce
-    val setupSession by viewModel.setupSession.collectAsState()
     val activeId by viewModel.activePresetId.collectAsState()
     val compatibilityReport by viewModel.compatibilityReport.collectAsState()
     val isDownloading by viewModel.isDownloadingPreset.collectAsState()
@@ -94,6 +88,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
     val scope = rememberCoroutineScope()
     var showFeedbackDialog by remember { mutableStateOf(false) }
 
+    var dropdownExpanded by remember { mutableStateOf(false) }
     var showUrlDialog by remember { mutableStateOf(false) }
     var downloadUrl by remember { mutableStateOf("") }
     var downloadCustomName by remember { mutableStateOf("") }
@@ -139,7 +134,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Enter the URL (HTTPS) of a Torque-compatible CSV PID file or an OBDb signal set (JSON). It will be downloaded, parsed, and compared with the dashboard.",
+                        "Enter the URL (HTTP/HTTPS) of a Torque-compatible CSV PID file. It will be downloaded, parsed, and compared with the dashboard.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     OutlinedTextField(
@@ -201,11 +196,6 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
         )
     }
 
-    val pendingObdb by viewModel.pendingObdb.collectAsState()
-    pendingObdb?.let {
-        ObdbImportDialog(it.suggestedName, onImport = viewModel::importObdb, onDismiss = viewModel::cancelObdbImport)
-    }
-
     val pickDashboardJson = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         // The activity-result callback runs on the main thread - read off it (a content:// URI
@@ -229,7 +219,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
         }
     }
 
-    val pickPidFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val pickPidCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             val (name, text) = withContext(Dispatchers.IO) {
@@ -244,23 +234,15 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
         }
     }
 
-    var replaySpeed by remember { mutableStateOf(1.0) }
-    var logFiles by remember { mutableStateOf(DebugFileLogger.listLogFiles(context)) }
-    val pickLogFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch {
-            val lines = withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readLines() }
-            } ?: return@launch
-            withContext(Dispatchers.IO) { DebugFileLogger.importLogFile(context, lines) }
-            logFiles = DebugFileLogger.listLogFiles(context)
-        }
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text("Vehicle preset") },
+                actions = {
+                    TextButton(onClick = { showFeedbackDialog = true }) {
+                        Text("Feedback")
+                    }
+                }
             )
         }
     ) { padding ->
@@ -271,32 +253,131 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        "Vehicle preset & telemetry",
+                        "Vehicle Preset & Telemetry",
                         style = MaterialTheme.typography.titleMedium,
                     )
 
-                    PresetDropdown(
-                        label = "Active vehicle preset",
-                        presets = presets,
-                        selectedId = activeId,
-                        onSelect = viewModel::selectPreset,
-                    ) { close ->
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "🌐 Enter URL of PID file...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            },
-                            onClick = {
-                                close()
-                                showUrlDialog = true
-                            },
+                    ExposedDropdownMenuBox(
+                        expanded = dropdownExpanded,
+                        onExpandedChange = { dropdownExpanded = it },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        OutlinedTextField(
+                            value = activePreset?.displayName ?: "Select vehicle preset...",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Active Vehicle Profile") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
                         )
+                        ExposedDropdownMenu(
+                            expanded = dropdownExpanded,
+                            onDismissRequest = { dropdownExpanded = false },
+                        ) {
+                            val renderPresetItem: @Composable (Preset) -> Unit = { preset ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(preset.displayName, style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                "${preset.rows.size} PIDs · ${preset.queryGroups.size} queries/cycle",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        viewModel.selectPreset(preset)
+                                        dropdownExpanded = false
+                                    },
+                                    trailingIcon = if (preset.id == activeId) {
+                                        { Text("✓", color = MaterialTheme.colorScheme.primary) }
+                                    } else null,
+                                )
+                            }
+
+                            val egmpPresets = presets.filter { it.id in listOf("ioniq5_awd_77kwh", "ioniq6_awd_77kwh", "kia_ev6_awd_77kwh", "kia_ev9_awd_99kwh", "genesis_gv60_awd") }
+                            val hyundai400vPresets = presets.filter { it.id in listOf("hyundai_kona_ev_64kwh", "kia_niro_ev_64kwh", "kia_soul_ev_64kwh") }
+                            val fordPresets = presets.filter { it.id in listOf("ford_mustang_mache", "ford_f150_lightning") }
+                            val vwPresets = presets.filter { it.id in listOf("vw_id4_82kwh") }
+                            val genericPresets = presets.filter { it.id == "generic_ev" }
+                            val userPresets = presets.filter { it.id !in (egmpPresets + hyundai400vPresets + fordPresets + vwPresets + genericPresets).map { p -> p.id } }
+
+                            if (egmpPresets.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("US E-GMP Platform (800V)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                                egmpPresets.forEach { renderPresetItem(it) }
+                            }
+
+                            if (hyundai400vPresets.isNotEmpty()) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Hyundai / Kia 400V (FWD)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                                hyundai400vPresets.forEach { renderPresetItem(it) }
+                            }
+
+                            if (fordPresets.isNotEmpty()) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Ford (Mustang Mach-E / Lightning)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                                fordPresets.forEach { renderPresetItem(it) }
+                            }
+
+                            if (vwPresets.isNotEmpty()) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Volkswagen (MEB Platform)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                                vwPresets.forEach { renderPresetItem(it) }
+                            }
+
+                            if (genericPresets.isNotEmpty()) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Standard SAE / Generic", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                                genericPresets.forEach { renderPresetItem(it) }
+                            }
+
+                            if (userPresets.isNotEmpty()) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Imported Presets", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                                userPresets.forEach { renderPresetItem(it) }
+                            }
+
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "🌐 Enter URL of PID file...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
+                                onClick = {
+                                    dropdownExpanded = false
+                                    showUrlDialog = true
+                                },
+                            )
+                        }
                     }
-                    SetupTargetNote(savedCars, setupSession, vehicleProfile.isIce)
 
                     // Dynamic Compatibility & Sensor Report Card
                     compatibilityReport?.let { report ->
@@ -337,7 +418,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                                 val nonFullTiles = report.tiles.filter { it.status != TileCompatibilityStatus.FULLY_SUPPORTED }
                                 if (nonFullTiles.isNotEmpty()) {
                                     Text(
-                                        "Unavailable or partial dashboard cards:",
+                                        "Unavailable or Partial Dashboard Tiles:",
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                     val displayedTiles = if (showAllCompatibilityDetails) nonFullTiles else nonFullTiles.take(4)
@@ -368,42 +449,61 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
 
                                 if (report.extraSensors.isNotEmpty()) {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Text(
-                                                "Extra sensors in this preset: ${report.extraSensors.size}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                            )
+                                        Text(
+                                            "✨ Extra sensors available in this preset (${report.extraSensors.size}):",
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                        val displayedSensors = if (showAllExtraSensors) report.extraSensors else report.extraSensors.take(6)
+                                        Text(
+                                            displayedSensors.joinToString(", "),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        if (report.extraSensors.size > 6) {
                                             TextButton(onClick = { showAllExtraSensors = !showAllExtraSensors }) {
-                                                Text(if (showAllExtraSensors) "Hide" else "Show")
+                                                Text(if (showAllExtraSensors) "Show less" else "Show ${report.extraSensors.size - 6} more sensors...")
                                             }
-                                        }
-                                        if (showAllExtraSensors) {
-                                            Text(
-                                                report.extraSensors.joinToString(", "),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
                                         }
                                     }
                                 }
 
-                                if (viewModel.hasBundledDashboard(activeId)) {
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                                Text("Dashboard Layout Options:", style = MaterialTheme.typography.labelMedium)
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (viewModel.hasBundledDashboard(activeId)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (dashboardOverridden) {
+                                                    confirmTailoredLayout = true
+                                                } else {
+                                                    activeId?.let { viewModel.applyBundledVehicleDashboard(it) }
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text("Use tailored vehicle layout")
+                                        }
+                                    }
                                     OutlinedButton(
-                                        onClick = {
-                                            if (dashboardOverridden) {
-                                                confirmTailoredLayout = true
-                                            } else {
-                                                activeId?.let { viewModel.applyBundledVehicleDashboard(it) }
-                                            }
-                                        },
+                                        onClick = { pickDashboardJson.launch(arrayOf("application/json", "text/plain")) },
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text("Import dashboard JSON")
+                                    }
+                                }
+
+                                if (dashboardOverridden) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.resetDashboardConfig() },
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Text("Use tailored vehicle layout")
+                                        Text("Reset to default dashboard layout")
                                     }
                                 }
                             }
@@ -415,8 +515,8 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedButton(onClick = { pickPidFile.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/json")) }) {
-                            Text("Import local PID file (CSV or OBDb)")
+                        OutlinedButton(onClick = { pickPidCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) }) {
+                            Text("Import local PID file (CSV)")
                         }
                         TextButton(onClick = { uriHandler.openUri("https://github.com/parkfour/evcompanion/blob/main/PID_CONFIG.md") }) {
                             Text("(how to)")
@@ -426,9 +526,8 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                 }
             }
             item {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Text(
-                    "Android Auto display theme",
+                    "Android Auto Display Theme",
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
@@ -443,7 +542,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                                 Text(
                                     when (theme.id) {
                                         com.evcompanion.core.theme.DashboardThemeId.EV_DASHBOARD ->
-                                            "Luminous dark cards with smooth curved graphs, gradient glow, and illuminated dials"
+                                            "Luminous CarPlay style with smooth curved graphs, gradient glow, and illuminated dials"
                                         com.evcompanion.core.theme.DashboardThemeId.IONIQ5_COMPANION ->
                                             "Minimalist flat slate cards with cyan accents and swept dials"
                                         com.evcompanion.core.theme.DashboardThemeId.CLASSIC_DARK ->
@@ -543,31 +642,22 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                     ListItem(
                         headlineContent = { Text("Units") },
                         supportingContent = {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val summary = when {
-                                    unitPrefs.isMetric -> "Metric (km, °C, kPa, ${if (isIce) unitPrefs.fuelEconomy.label else "kWh/100km"})"
-                                    unitPrefs.isImperial -> "Imperial (mi, °F, psi, ${if (isIce) unitPrefs.fuelEconomy.label else "mi/kWh"})"
-                                    else -> "Custom (${unitPrefs.distance.label}, ${unitPrefs.temperature.label}, ${unitPrefs.pressure.label}, ${if (isIce) unitPrefs.fuelEconomy.label else unitPrefs.efficiency.label})"
-                                }
-                                Text(summary)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = unitPrefs.isImperial,
-                                        onClick = { viewModel.setUnitSystem(com.evcompanion.core.units.UnitSystem.IMPERIAL) },
-                                        label = { Text("Imperial") },
-                                    )
-                                    FilterChip(
-                                        selected = unitPrefs.isMetric,
-                                        onClick = { viewModel.setUnitSystem(com.evcompanion.core.units.UnitSystem.METRIC) },
-                                        label = { Text("Metric") },
-                                    )
-                                    FilterChip(
-                                        selected = !unitPrefs.isMetric && !unitPrefs.isImperial,
-                                        onClick = { unitsExpanded = true },
-                                        label = { Text("Custom") },
-                                    )
-                                }
+                            val summary = when {
+                                unitPrefs.isMetric -> "Metric (km, °C, kPa, kWh/100km)"
+                                unitPrefs.isImperial -> "Imperial (mi, °F, psi, mi/kWh)"
+                                else -> "Custom (${unitPrefs.distance.label}, ${unitPrefs.temperature.label}, ${unitPrefs.pressure.label}, ${unitPrefs.efficiency.label})"
                             }
+                            Text(summary)
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = unitPrefs.isMetric,
+                                onCheckedChange = { metric ->
+                                    viewModel.setUnitSystem(
+                                        if (metric) com.evcompanion.core.units.UnitSystem.METRIC else com.evcompanion.core.units.UnitSystem.IMPERIAL,
+                                    )
+                                },
+                            )
                         },
                         modifier = Modifier.clickable { unitsExpanded = !unitsExpanded },
                     )
@@ -627,7 +717,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
 
                                 // Pressure
                                 Column {
-                                    Text("Pressure", style = MaterialTheme.typography.labelMedium)
+                                    Text("Tire Pressure", style = MaterialTheme.typography.labelMedium)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                                         com.evcompanion.core.units.PressureUnit.values().forEach { press ->
                                             FilterChip(
@@ -641,18 +731,12 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
 
                                 // Efficiency
                                 Column {
-                                    Text(if (isIce) "Fuel economy" else "Efficiency", style = MaterialTheme.typography.labelMedium)
+                                    Text("Efficiency Metric", style = MaterialTheme.typography.labelMedium)
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
                                     ) {
-                                        if (isIce) FuelEconomyUnit.entries.forEach { unit ->
-                                            FilterChip(
-                                                selected = unitPrefs.fuelEconomy == unit,
-                                                onClick = { viewModel.setFuelEconomyUnit(unit) },
-                                                label = { Text(unit.label) },
-                                            )
-                                        } else com.evcompanion.core.units.EfficiencyUnit.values().forEach { eff ->
+                                        com.evcompanion.core.units.EfficiencyUnit.values().forEach { eff ->
                                             FilterChip(
                                                 selected = unitPrefs.efficiency == eff,
                                                 onClick = { viewModel.setEfficiencyUnit(eff) },
@@ -675,72 +759,61 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
             }
             item {
                 ListItem(
-                    headlineContent = { Text("Auto-scan fault codes when opened") },
-                    supportingContent = { Text("Automatically scans vehicle modules when Diagnostics is shown in the big slot on Android Auto.") },
+                    headlineContent = { Text("Auto-scan DTCs on hero promotion") },
+                    supportingContent = { Text("Automatically scans EV modules when the Diagnostics tile is promoted to hero.") },
                     trailingContent = { Switch(checked = autoScanDtc, onCheckedChange = viewModel::setAutoScanDtcOnHero) },
                 )
             }
             item {
                 Text(
-                    if (isIce) "Gas stations" else "Charging & navigation",
+                    "Charging & Navigation",
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
             item {
-                if (isIce) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "The Drive page on Android Auto lists nearby gas stations${if (vehicleProfile.fuelType == FuelType.DIESEL) ", leaving out ones known not to sell diesel" else ""}. Tapping one opens it in your navigation app. Fuel level counts as low at ${vehicleProfile.lowFuelThresholdPct.toInt()}% (set in the vehicle profile). Stations come from OpenStreetMap (© OpenStreetMap contributors) through public Overpass servers; your approximate location is sent to them to find nearby stations. Prices aren't available.",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                } else Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "When State of Charge is shown in the big slot on Android Auto, EV Companion displays nearby charging stations. When battery SoC falls below the threshold, it automatically filters to high-power DC fast chargers. Tapping a station opens it in your navigation app (Google Maps or Waze). Charger data comes from the Alternative Fuel Stations API (NLR) and Open Charge Map; your location is sent to those services to find nearby stations.",
+                        "When State of Charge is promoted to hero on Android Auto, EV Companion displays nearby charging stations. When battery SoC falls below the threshold, it automatically filters to high-power DC fast chargers. Tapping a station opens it in your navigation app (Google Maps or Waze). Charger data comes from OpenStreetMap; your location is sent to its public Overpass API to find nearby stations.",
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     )
                     ListItem(
                         headlineContent = { Text("Low-SoC filter threshold: $socThreshold%") },
-                        supportingContent = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Filters to fast chargers when battery is below this level")
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = { if (socThreshold > 10) viewModel.setSocFastChargeThreshold(socThreshold - 5) },
-                                        enabled = socThreshold > 10
-                                    ) { Text("-5%") }
-                                    OutlinedButton(
-                                        onClick = { if (socThreshold < 60) viewModel.setSocFastChargeThreshold(socThreshold + 5) },
-                                        enabled = socThreshold < 60
-                                    ) { Text("+5%") }
-                                }
+                        supportingContent = { Text("Filters to fast chargers when battery is below this level") },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(
+                                    onClick = { if (socThreshold > 10) viewModel.setSocFastChargeThreshold(socThreshold - 5) },
+                                    enabled = socThreshold > 10
+                                ) { Text("-5%") }
+                                OutlinedButton(
+                                    onClick = { if (socThreshold < 60) viewModel.setSocFastChargeThreshold(socThreshold + 5) },
+                                    enabled = socThreshold < 60
+                                ) { Text("+5%") }
                             }
-                        },
+                        }
                     )
                     ListItem(
                         headlineContent = { Text("Minimum fast charger power: $minPowerKw kW") },
-                        supportingContent = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Only chargers offering at least this power are shown during low SoC")
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = { if (minPowerKw > 50) viewModel.setMinFastChargePowerKw(minPowerKw - 25) },
-                                        enabled = minPowerKw > 50
-                                    ) { Text("-25 kW") }
-                                    OutlinedButton(
-                                        onClick = { if (minPowerKw < 350) viewModel.setMinFastChargePowerKw(minPowerKw + 25) },
-                                        enabled = minPowerKw < 350
-                                    ) { Text("+25 kW") }
-                                }
+                        supportingContent = { Text("Only chargers offering at least this power are shown during low SoC") },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(
+                                    onClick = { if (minPowerKw > 50) viewModel.setMinFastChargePowerKw(minPowerKw - 25) },
+                                    enabled = minPowerKw > 50
+                                ) { Text("-25") }
+                                OutlinedButton(
+                                    onClick = { if (minPowerKw < 350) viewModel.setMinFastChargePowerKw(minPowerKw + 25) },
+                                    enabled = minPowerKw < 350
+                                ) { Text("+25") }
                             }
-                        },
+                        }
                     )
                 }
             }
             item {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Text(
-                    "Support & feedback",
+                    "Support & Feedback",
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
@@ -751,8 +824,16 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                         "Submit feedback, report PID formula issues, or share configuration bundles with developers.",
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     )
-                    OutlinedButton(onClick = { showFeedbackDialog = true }) {
-                        Text("Send feedback & diagnostics")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(onClick = { showFeedbackDialog = true }) {
+                            Text("Submit diagnostic bundle")
+                        }
+                        TextButton(onClick = { viewModel.openPlayStoreListing() }) {
+                            Text("Play Store feedback")
+                        }
                     }
                 }
             }
@@ -793,51 +874,6 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                     ) { Text("Share debug log") }
                 }
             }
-            if (debugEnabled) {
-                item {
-                    Text(
-                        "Replay a captured drive",
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                }
-                item {
-                    Text(
-                        "Runs the whole app against a past drive's debug log instead of a live adapter - no car needed.",
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
-                item {
-                    Row(modifier = Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1.0, 4.0, 10.0).forEach { speed ->
-                            FilterChip(
-                                selected = replaySpeed == speed,
-                                onClick = { replaySpeed = speed },
-                                label = { Text("${speed.toInt()}x") },
-                            )
-                        }
-                    }
-                }
-                item {
-                    OutlinedButton(
-                        onClick = { pickLogFile.launch(arrayOf("text/plain")) },
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    ) { Text("Import a log file...") }
-                }
-                if (logFiles.isEmpty()) {
-                    item { Text("No captured logs found on this device yet.", modifier = Modifier.padding(horizontal = 16.dp)) }
-                }
-                items(logFiles) { file ->
-                    ListItem(
-                        headlineContent = { Text(file.name) },
-                        trailingContent = {
-                            Button(onClick = { viewModel.connect(com.evcompanion.core.obd.ReplayObdTransport.address(file.absolutePath, replaySpeed)) }) {
-                                Text("Replay")
-                            }
-                        },
-                    )
-                }
-            }
             item {
                 Text(
                     "EV Companion v${com.evcompanion.BuildConfig.VERSION_NAME} (${com.evcompanion.BuildConfig.VERSION_CODE})",
@@ -848,23 +884,6 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                         .padding(vertical = 16.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
-                // Credit wording is the one OBDb asks for; the link lists which presets and has the files.
-                Text(
-                    "Vehicle signal definitions adapted from the OBDb (https://github.com/OBDb), by OBDb contributors, " +
-                        "licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                TextButton(
-                    onClick = { uriHandler.openUri("https://github.com/parkfour/evcompanion#vehicle-data-sources") },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Vehicle data sources") }
-                TextButton(
-                    onClick = { uriHandler.openUri("https://parkfour.com/apps/evcompanion/privacy.html") },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Privacy policy") }
             }
         }
     }
@@ -875,21 +894,4 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
             onDismiss = { showFeedbackDialog = false }
         )
     }
-}
-
-/** Which saved car, if any, the choices on this screen are being saved to. */
-@Composable
-private fun SetupTargetNote(savedCars: List<SavedCar>?, session: String?, isIce: Boolean) {
-    if (savedCars.isNullOrEmpty()) return
-    // Same rule as AdapterGarage.setupChanged.
-    val car = if (session != null) savedCars.firstOrNull { it.key == session } else savedCars.singleOrNull()?.takeIf { it.isIce == isIce }
-    Text(
-        if (car != null) {
-            "Changes here are saved to ${car.name}."
-        } else {
-            "Saved cars keep their own setup and return to it when they connect. To give one the setup and imported files chosen here, tap Edit on it in the Connect tab first."
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }

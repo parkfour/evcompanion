@@ -60,8 +60,6 @@ class DashboardConfigParserTest {
         assertEquals(1, config.pages.size)
         val tile = config.pages[0].tiles[0]
         assertEquals("soc", tile.id)
-        // Bare "SOC" only ever matched a 12 V SoC (car aux battery, BM6) - dropped at parse.
-        assertEquals(listOf("State of Charge Display"), tile.values[0].pidNames)
         assertEquals(0.0..100.0, tile.gaugeRange)
         assertEquals(HeroType.DIAL, tile.hero.type)
         assertEquals("charging_detail", tile.detail)
@@ -164,7 +162,7 @@ class DashboardConfigParserTest {
               "label": "Overlay",
               "panels": [
                 { "type": "graph", "normalizePerSeries": true, "series": [
-                  { "pidNames": ["State of Charge Display"], "label": "SOC" },
+                  { "pidNames": ["SOC"], "label": "SOC" },
                   { "pidNames": ["Battery Power"], "label": "POWER", "negate": true }
                 ] }
               ]

@@ -238,12 +238,7 @@ object DashboardConfigParser {
 
     // ---- org.json helpers ----
 
-    // Every list read here is PID names, matched by substring (findValue). A bare "SOC" (older built-in
-    // dashboards' SoC fallback; still in saved copies) never matches a traction SoC in any preset - only
-    // 12 V ones ("000_Auxillary Battery SOC", a BM6's "BM6 SOC"), which then showed as the car's SoC
-    // until the real one arrived. Dropped wherever it appears.
-    private fun JSONArray.toStringList(): List<String> =
-        (0 until length()).map { getString(it) }.filterNot { it.equals(BARE_SOC, ignoreCase = true) }
+    private fun JSONArray.toStringList(): List<String> = (0 until length()).map { getString(it) }
 
     private fun JSONObject.optDoubleOrNull(key: String): Double? = if (has(key)) optDouble(key) else null
 
@@ -282,5 +277,3 @@ object DashboardConfigParser {
         return start..end
     }
 }
-
-private const val BARE_SOC = "SOC"

@@ -174,7 +174,6 @@ object GaugeDrawing {
         // tile's front cell once the vehicle is found to be RWD-only) without changing layout.
         alpha: Float = 1f,
         valueColor: Int = theme.textPrimaryColor,
-        minLabelSize: Float = 0f,
     ) {
         fun withAlpha(color: Int): Int =
             Color.argb((255 * alpha.coerceIn(0f, 1f)).toInt(), Color.red(color), Color.green(color), Color.blue(color))
@@ -203,7 +202,7 @@ object GaugeDrawing {
         valuePaint.textAlign = Paint.Align.CENTER
 
         val labelPaint = Paint(valuePaint).apply {
-            this.textSize = maxOf(textSize * 0.45f, minLabelSize)
+            this.textSize = textSize * 0.45f
             color = withAlpha(theme.textSecondaryColor)
             typeface = theme.labelTypeface
         }
@@ -384,14 +383,9 @@ object GaugeDrawing {
         }
     }
 
-    /** Unit of a 0/1 value that reads as a word (e.g. the check-engine light). */
-    const val ON_OFF_UNIT = "on/off"
-
     fun formatValue(value: Double?, unit: String, decimals: Int = 1): String =
         if (unit.equals("REGEN", ignoreCase = true)) {
             "REGEN"
-        } else if (unit == ON_OFF_UNIT) {
-            value?.let { if (it > 0.5) "ON" else "OFF" } ?: "--"
         } else {
             value?.let { "%.${decimals}f %s".format(it, unit).trim() } ?: "-- $unit".trim()
         }

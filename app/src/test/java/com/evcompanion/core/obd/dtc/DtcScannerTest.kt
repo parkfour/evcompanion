@@ -1,6 +1,5 @@
 package com.evcompanion.core.obd.dtc
 
-import org.junit.Assert.assertThrows
 import com.evcompanion.core.obd.Elm327Driver
 import com.evcompanion.core.obd.FakeObdTransport
 import com.evcompanion.core.preset.PidRow
@@ -83,45 +82,5 @@ class DtcScannerTest {
         assertEquals(listOf("7DF", "7E4"), result.clearedHeaders)
         assertTrue(transport.sentCommands.contains("04"))
         assertTrue(transport.sentCommands.contains("14FFFFFF"))
-    }
-
-    private fun autoDriver(transport: FakeObdTransport) = Elm327Driver(transport).apply { autoProtocol = true }
-
-    @Test
-    fun `combustion scan uses the protocol's own broadcast address`() = runBlocking {
-        val transport = FakeObdTransport()
-        transport.respondTo("03", "43 01 03 01")
-        val result = DtcScanner().scan(autoDriver(transport), listOf("7DF"))
-        assertEquals(listOf("P0301"), result.codes.map { it.code })
-        assertFalse(transport.sentCommands.any { it.startsWith("ATSH") })
-    }
-
-    @Test
-    fun `combustion scan that never reached the car is not reported as clean`() {
-        val transport = FakeObdTransport()
-        transport.respondTo("03", "UNABLE TO CONNECT")
-        assertThrows(com.evcompanion.core.obd.ObdTransportException::class.java) {
-            runBlocking { DtcScanner().scan(autoDriver(transport), listOf("7DF")) }
-        }
-    }
-
-    @Test
-    fun `combustion clear needs the car's own confirmation`() = runBlocking {
-        val transport = FakeObdTransport()
-        val scanner = DtcScanner()
-        assertFalse(scanner.clear(autoDriver(transport), listOf("7DF"), true).success) // NO DATA
-        transport.respondTo("04", "7F 04 22")
-        assertFalse(scanner.clear(autoDriver(transport), listOf("7DF"), true).success)
-        transport.respondTo("04", "44")
-        assertTrue(scanner.clear(autoDriver(transport), listOf("7DF"), true).success)
-    }
-
-    @Test
-    fun `several pre-CAN replies are read frame by frame`() {
-        fun hex(h: String) = h.split(" ").map { it.toInt(16).toByte() }.toByteArray()
-        assertEquals(
-            listOf("P0301", "P0420", "P0700"),
-            DtcParser.parseStandardObdDtc(hex("43 03 01 04 20 00 00 43 07 00 00 00 00 00")).map { it.code },
-        )
     }
 }

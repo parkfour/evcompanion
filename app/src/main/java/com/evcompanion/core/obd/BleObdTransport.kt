@@ -188,9 +188,7 @@ class BleObdTransport(private val context: Context) : ObdTransport {
         _connectionState.value = ObdConnectionState.Disconnected
     }
 
-    override suspend fun sendRaw(command: String): String = sendRaw(command, COMMAND_TIMEOUT_MILLIS)
-
-    override suspend fun sendRaw(command: String, timeoutMillis: Long): String {
+    override suspend fun sendRaw(command: String): String {
         val g = gatt ?: throw ObdTransportException("Not connected")
         val writeChar = writeCharacteristic ?: throw ObdTransportException("Not connected")
 
@@ -205,8 +203,8 @@ class BleObdTransport(private val context: Context) : ObdTransport {
             // conditions can push a single request-response round trip well past a
             // few seconds - too short a timeout here caused every query to fail with
             // a timeout/STOPPED cascade during actual in-car testing (see project notes).
-            val response = withTimeout(timeoutMillis) { deferred.await() }
-            DebugFileLogger.i(TAG, "RX: ${Vin.loggable(command, response)}")
+            val response = withTimeout(15_000) { deferred.await() }
+            DebugFileLogger.i(TAG, "RX: ${response.replace("\r", "\\r").replace("\n", "\\n")}")
             response
         } catch (e: TimeoutCancellationException) {
             DebugFileLogger.e(TAG, "TX: $command -> Timed out waiting for response")
@@ -285,7 +283,6 @@ class BleObdTransport(private val context: Context) : ObdTransport {
 
     companion object {
         private const val TAG = "BleObdTransport"
-        private const val COMMAND_TIMEOUT_MILLIS = 15_000L
 
         private val CLIENT_CHARACTERISTIC_CONFIG_UUID =
             UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")

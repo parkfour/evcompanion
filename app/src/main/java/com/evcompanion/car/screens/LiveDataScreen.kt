@@ -14,7 +14,6 @@ import androidx.lifecycle.lifecycleScope
 import com.evcompanion.core.units.UnitPreferences
 import com.evcompanion.core.units.Units.inUnits
 import com.evcompanion.AppContainer
-import com.evcompanion.car.screens.dashboard.GaugeDrawing
 import com.evcompanion.core.polling.DecodedValue
 import com.evcompanion.core.preset.PidCategory
 import kotlinx.coroutines.launch
@@ -63,7 +62,7 @@ class LiveDataScreen(
             listBuilder.addItem(
                 Row.Builder()
                     .setTitle(v.displayName)
-                    .addText(v.inUnits(unitPrefs).let { if (it.unit == GaugeDrawing.ON_OFF_UNIT) GaugeDrawing.formatValue(it.value, it.unit) else "%.2f %s".format(it.value, it.unit) })
+                    .addText(v.inUnits(unitPrefs).let { "%.2f %s".format(it.value, it.unit) })
                     .build()
             )
         }

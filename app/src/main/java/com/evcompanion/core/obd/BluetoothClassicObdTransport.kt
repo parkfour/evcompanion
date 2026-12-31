@@ -92,9 +92,7 @@ class BluetoothClassicObdTransport(context: Context) : ObdTransport {
         _connectionState.value = ObdConnectionState.Disconnected
     }
 
-    override suspend fun sendRaw(command: String): String = sendRaw(command, COMMAND_TIMEOUT_MILLIS)
-
-    override suspend fun sendRaw(command: String, timeoutMillis: Long): String {
+    override suspend fun sendRaw(command: String): String {
         val out = output ?: throw ObdTransportException("Not connected")
         val inp = input ?: throw ObdTransportException("Not connected")
         return try {
@@ -104,8 +102,8 @@ class BluetoothClassicObdTransport(context: Context) : ObdTransport {
                 out.flush()
             }
             DebugFileLogger.i(TAG, "TX: $command")
-            val response = readUntilPrompt(inp, timeoutMillis)
-            DebugFileLogger.i(TAG, "RX: ${Vin.loggable(command, response)}")
+            val response = readUntilPrompt(inp)
+            DebugFileLogger.i(TAG, "RX: ${response.replace("\r", "\\r").replace("\n", "\\n")}")
             response
         } catch (e: IOException) {
             DebugFileLogger.e(TAG, "TX: $command -> I/O error: ${e.message}")
@@ -132,9 +130,9 @@ class BluetoothClassicObdTransport(context: Context) : ObdTransport {
      * cancellation. A watchdog coroutine force-closes the socket on timeout, which reliably
      * unblocks the stuck read with an IOException. Uses a chunked buffer for high read throughput.
      */
-    private suspend fun readUntilPrompt(input: InputStream, timeoutMillis: Long): String = coroutineScope {
+    private suspend fun readUntilPrompt(input: InputStream): String = coroutineScope {
         val watchdog = launch {
-            delay(timeoutMillis)
+            delay(COMMAND_TIMEOUT_MILLIS)
             runCatching { socket?.close() }
         }
         try {
@@ -164,18 +162,12 @@ class BluetoothClassicObdTransport(context: Context) : ObdTransport {
 
     /** Same watchdog-close pattern as [readUntilPrompt] - see its doc for why a plain timeout doesn't work here. */
     private suspend fun BluetoothSocket.connectWithTimeout(timeoutMillis: Long) = coroutineScope {
-        var connected = false
         val watchdog = launch {
-            // Also on cancellation: moving on to the next saved adapter must not wait for this one.
-            try {
-                delay(timeoutMillis)
-            } finally {
-                if (!connected) runCatching { close() }
-            }
+            delay(timeoutMillis)
+            runCatching { close() }
         }
         try {
             withContext(Dispatchers.IO) { connect() }
-            connected = true
         } finally {
             watchdog.cancel()
         }

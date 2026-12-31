@@ -26,7 +26,6 @@ class HomeScreen(carContext: CarContext, private val container: AppContainer) : 
     private var connectionState: ObdConnectionState = ObdConnectionState.Disconnected
     private var activePreset: Preset? = null
     private var activeTheme: DashboardTheme = DefaultDashboardTheme
-    private var driverOnRight = false
 
     init {
         lifecycleScope.launch {
@@ -40,12 +39,6 @@ class HomeScreen(carContext: CarContext, private val container: AppContainer) : 
                 presets.firstOrNull { it.id == id } ?: presets.firstOrNull()
             }.collect {
                 activePreset = it
-                invalidate()
-            }
-        }
-        lifecycleScope.launch {
-            container.dashboardLayoutConfig.driverOnRight.collect {
-                driverOnRight = it
                 invalidate()
             }
         }
@@ -82,17 +75,6 @@ class HomeScreen(carContext: CarContext, private val container: AppContainer) : 
                 .addText(activeTheme.displayName)
                 .setOnClickListener {
                     lifecycleScope.launch { container.dashboardLayoutConfig.cycleTheme() }
-                }
-                .build()
-        )
-
-        // Moved here from the dashboard toolbar (F5) - this is now its only control.
-        listBuilder.addItem(
-            Row.Builder()
-                .setTitle("Driver Side")
-                .addText(if (driverOnRight) "Right" else "Left")
-                .setOnClickListener {
-                    lifecycleScope.launch { container.dashboardLayoutConfig.setDriverOnRight(!driverOnRight) }
                 }
                 .build()
         )

@@ -14,7 +14,7 @@
         android:usesPermissionFlags="neverForLocation"
         tools:ignore="UnusedAttribute" />
     <!-- Location: pre-31 BLE scanning, and the nearby-charger list on the SoC hero tile
-         (position is sent to the Alternative Fuel Stations API and Open Charge Map). -->
+         (position is sent to the public OpenStreetMap Overpass API). -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -31,7 +31,7 @@
     <uses-permission android:name="com.parkfour.evrouteplanner.permission.READ_ROUTE_PLAN" />
     <uses-permission android:name="com.parkfour.evrouteplanner.debug.permission.READ_ROUTE_PLAN" />
 
-    <!-- Package visibility for Trip Companion -->
+    <!-- Package visibility for EV Route Planner -->
     <queries>
         <package android:name="com.parkfour.evrouteplanner" />
         <package android:name="com.parkfour.evrouteplanner.debug" />
@@ -74,16 +74,6 @@
             android:name=".core.polling.ObdPollingService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
-
-        <!-- Looks for the adapter when the car's Bluetooth connects, even if the app was closed.
-             Exported: sent by the Bluetooth process; it's a protected broadcast, so apps can't spoof it. -->
-        <receiver
-            android:name=".core.polling.CarBluetoothReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
-            </intent-filter>
-        </receiver>
 
         <!-- Must be exported (and unprotected by a permission) so the Android Auto/Automotive
              OS host can bind to it - access is controlled by createHostValidator() instead. -->

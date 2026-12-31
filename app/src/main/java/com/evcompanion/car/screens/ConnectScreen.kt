@@ -1,7 +1,6 @@
 package com.evcompanion.car.screens
 
 import androidx.car.app.CarContext
-import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.Header
@@ -11,8 +10,6 @@ import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.lifecycle.lifecycleScope
 import com.evcompanion.AppContainer
-import com.evcompanion.core.adapters.SavedAdapter
-import com.evcompanion.core.adapters.SavedAdapters
 import com.evcompanion.core.bluetooth.BondedDevice
 import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.polling.ObdPollingService
@@ -26,18 +23,11 @@ import kotlinx.coroutines.launch
 class ConnectScreen(carContext: CarContext, private val container: AppContainer) : Screen(carContext) {
 
     private var scannedDevices: List<BondedDevice> = emptyList()
-    private var savedAdapters: List<SavedAdapter> = emptyList()
     private var isScanning = false
     private var connectingAddress: String? = null
     private var connectionState: ObdConnectionState = ObdConnectionState.Disconnected
 
     init {
-        lifecycleScope.launch {
-            container.adapterGarage.adapters.collect {
-                savedAdapters = it
-                invalidate()
-            }
-        }
         lifecycleScope.launch {
             container.pollingEngine.connectionState.collect { state ->
                 connectionState = state
@@ -72,21 +62,8 @@ class ConnectScreen(carContext: CarContext, private val container: AppContainer)
                 .build()
         )
 
-        savedAdapters.forEach { adapter ->
-            val presetName = container.presetRepository.presets.value.firstOrNull { it.id == adapter.setup.presetId }?.displayName
-            listBuilder.addItem(
-                Row.Builder()
-                    .setTitle(adapter.label ?: presetName ?: adapter.address)
-                    .addText(if (connectingAddress == adapter.address) "Connecting..." else "Saved car · ${adapter.bluetoothName ?: adapter.address}")
-                    .setOnClickListener { connect(adapter.address) { ObdPollingService.start(carContext, listOf(adapter.key)) } }
-                    .build()
-            )
-        }
-
-        val savedAddresses = savedAdapters.map { it.address }.toSet()
-        val devices = (container.bluetoothDeviceRepository.listBonded() + scannedDevices)
-            .distinctBy { it.address }.filter { it.address !in savedAddresses }
-        if (devices.isEmpty() && savedAdapters.isEmpty()) {
+        val devices = (container.bluetoothDeviceRepository.listBonded() + scannedDevices).distinctBy { it.address }
+        if (devices.isEmpty()) {
             listBuilder.addItem(
                 Row.Builder()
                     .setTitle("No devices found")
@@ -101,14 +78,13 @@ class ConnectScreen(carContext: CarContext, private val container: AppContainer)
                     .setTitle(device.name)
                     .addText(if (isConnectingThis) "Connecting..." else device.address)
                     .setOnClickListener {
-                        if (savedAdapters.size >= SavedAdapters.MAX) {
-                            CarToast.makeText(carContext, "${SavedAdapters.MAX} adapters saved - remove one on the phone first", CarToast.LENGTH_LONG).show()
-                        } else {
-                            // Naming it and picking its preset is a phone job; here it gets the one in use.
-                            connect(device.address) {
-                                container.connectNew(device.address, device.name, label = null, presetId = null).join()
-                            }
-                        }
+                        // Tapping any device - including one different from an attempt already in
+                        // flight - cancels whatever was connecting and starts fresh; see
+                        // PollingEngine.connectAsync.
+                        connectingAddress = device.address
+                        invalidate()
+                        ObdPollingService.start(carContext, device.address)
+                        screenManager.pop()
                     }
                     .build()
             )
@@ -118,19 +94,6 @@ class ConnectScreen(carContext: CarContext, private val container: AppContainer)
             .setHeader(Header.Builder().setTitle("Connect").setStartHeaderAction(Action.BACK).build())
             .setSingleList(listBuilder.build())
             .build()
-    }
-
-    /**
-     * Tapping any device - including one different from an attempt already in flight - cancels
-     * whatever was connecting and starts fresh; see PollingEngine.connectAsync.
-     */
-    private fun connect(address: String, start: suspend () -> Unit) {
-        connectingAddress = address
-        invalidate()
-        lifecycleScope.launch {
-            start()
-            screenManager.pop()
-        }
     }
 
     private fun startScan() {

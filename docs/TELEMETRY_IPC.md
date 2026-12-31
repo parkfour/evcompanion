@@ -2,8 +2,7 @@
 
 EV Companion streams live car telemetry to other apps on the same phone over an AIDL bound
 service, `com.evcompanion.ipc.EvTelemetryBroadcastService`. Built for a route/charging planner
-that needs SOC or fuel level, efficiency, temperatures and charging state. EVs and gas/diesel cars
-use the same service and packet; `powertrain` says which one is selected.
+that needs SOC, efficiency, temperatures and charging state.
 
 ## Contract files (copy byte-for-byte into the subscriber app)
 
@@ -22,29 +21,21 @@ Subscriber Gradle: `buildFeatures { aidl = true }` plus the `org.jetbrains.kotli
 of the interface. Never reorder or remove anything. Older subscribers then keep working, though
 they need the new `EvTelemetryPacket.kt` to see new fields.
 
-**Mixed versions:** a subscriber built with a newer `EvTelemetryPacket.kt` than the installed Car
+**Mixed versions:** a subscriber built with a newer `EvTelemetryPacket.kt` than the installed EV
 Companion reads every field the older app didn't write as **0** (Android's past-the-end parcel
-read), not NaN or the Kotlin default. Check `packetVersion` (0 = pre-0.18, 2 = 0.18+, 3 = 0.99+) before
-trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = after 1.0.0 (87)). Bump `CURRENT_VERSION` with each appended block.
+read), not NaN or the Kotlin default. Check `packetVersion` (0 = pre-0.18, 2 = 0.18+) before
+trusting any field from the version-2 block. Bump `CURRENT_VERSION` with each appended block.
 
 ## Service behaviour
 
 - `registerCallback` immediately pushes the current packet, then one every **3 s**
   (`BROADCAST_INTERVAL_MS`, fixed; the contract is 2-5 s).
 - `getLatestTelemetry()` returns a fresh snapshot on demand.
-- A gas or diesel car streams the same way with `powertrain = "ice"`: the version-4 fuel and engine
-  fields plus the shared ones (`vehicleProfileId`, `obdConnected`, `vehicleSpeedKph`, `odometerKm`,
-  `ambientTempCelsius`, `cabinTempCelsius`, `cabinHumidityPercent`, `sensorValues`). Every battery
-  and charging field is NaN / false / `CHARGE_PORT_UNKNOWN`.
 - The callback is `oneway`, so a slow subscriber never blocks EV Companion. It arrives on a
   binder thread; post to main before touching UI.
 - Streaming runs only while at least one callback is registered. Meanwhile the service asks the
   polling engine for the PIDs it needs every 2 s (medium tier), so the packet fills in even when
   no dashboard page shows them. With no subscribers it does nothing.
-- `requestOpenDashboard()` (oneway, appended in 0.22.0): posts a "Back to EV Companion" heads-up
-  on the car screen; tapping it opens EV Companion's car app. For a "back to the dashboard"
-  button in another car app - Android Auto won't let one car app start another. Older
-  versions ignore the call; nothing shows if EV Companion's notifications are off.
 
 ## Packet fields and their gotchas
 
@@ -69,7 +60,7 @@ trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = af
 
 | Field | Source / meaning |
 |---|---|
-| `packetVersion` | `CURRENT_VERSION` (3 since 0.99, 4 after 1.0.0 (83), 5 after 1.0.0 (87)). Reads as 0 from an older EV Companion |
+| `packetVersion` | `CURRENT_VERSION` (2). Reads as 0 from an older EV Companion |
 | `vehicleSpeedKph` | Car speed PID (role `speed`), converted to km/h from mph when the PID is in mph |
 | `odometerKm` | Car odometer (role `odometer`), converted to km - diff two packets for distance |
 | `packMaxTempCelsius` | Hottest HV module (`Battery Max Temperature`) - high = DC charging will throttle |
@@ -81,39 +72,7 @@ trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = af
 | `cabinHeaterPowerKw` | PTC cabin heater draw (`PTC Cabin Heater Power`) - only the ID.4 preset has it so far |
 | `sensorValues` / `sensorUnits` | Bluetooth sensors the user added in EV Companion, keyed by value name (`BM6 Voltage`, `Ruuvi Pressure`, `BTHome Temperature`...), units alongside. Empty if none |
 
-### Version 3 fields (EV Companion 0.99+, check `packetVersion >= 3`)
-
-| Field | Meaning |
-|---|---|
-| `requestedChargeCurrentA` | Current the BMS is asking the charger for, A (`Requested Charge Current`). NaN if the preset doesn't read it |
-| `requestedChargePowerKw` | That current x pack voltage, kW (`Requested Charge Power`) - rises at constant current as the pack voltage climbs. Compare with `inputPowerKw` (what actually flows) |
-
-### Version 4 fields (after EV Companion 1.0.0 (83), check `packetVersion >= 4`)
-
-| Field | Meaning |
-|---|---|
-| `powertrain` | `POWERTRAIN_EV` or `POWERTRAIN_ICE`. **Read `powertrainOrDefault`**: the field itself is null in a packet from an older EV Companion |
-| `fuelType` | `FUEL_GASOLINE` or `FUEL_DIESEL`; only meaningful for `ice`. **Read `fuelTypeOrDefault`**, as above |
-| `fuelLevelPercent` | Tank level 0-100 (`01 2F`) |
-| `fuelRateLitersPerHour` | Fuel burn: the car's own figure (`01 5E`), else from mass air flow (`01 10`). A diesel's air flow also needs its air-fuel ratio (`01 44`), otherwise NaN |
-| `currentFuelEconomyLPer100Km` | Instant consumption smoothed over about 5 s; **NaN below 5 km/h**, 0 while coasting on fuel cut-off or, in a hybrid, with the engine off |
-| `tripFuelEconomyLPer100Km` | Average since connect or since a Trip Companion trip started |
-| `cumulativeFuelUsedLiters` | Liters burned while EV Companion was reading this car, idling included. Only grows: trips, reconnects and app restarts don't reset it. Saved per adapter, so compare packets of the same car only. NaN until any burn is measured |
-| `coolantTempCelsius` / `oilTempCelsius` / `transTempCelsius` | `01 05` / `01 5C` / role `transTemp` (no standard PID, so NaN with the generic presets) |
-
-### Version 5 field (after EV Companion 1.0.0 (87), check `packetVersion >= 5`)
-
-| Field | Meaning |
-|---|---|
-| `vin` | The connected car's VIN: the way to tell which car this is, whatever either app calls it. **Blank** = the car doesn't report one, so match by `vehicleProfileId`. **null** = not asked yet (the first seconds of a connection) or not connected, so wait. Read on every connection. Don't log it, and store a hash rather than the number |
-
-- **Hybrids that don't plug in** are `"ice"` like any gas car. Their battery level is not sent: it
-  isn't range anybody can plan with.
-- **`cumulativeFuelUsedLiters` is counted by the app, not the car**, so unlike the battery counters
-  it misses fuel burned while EV Companion wasn't connected.
-- **New `String` fields must be nullable** (`String?`). A parcel from an older sender ends early and
-  `readString()` then returns null, which a non-null `String` answers with an exception.
-- **Held charge values (EV only):** `socPercent`, `remainingEnergyKwh`, `stateOfHealthPercent`, the two
+- **Held charge values:** `socPercent`, `remainingEnergyKwh`, `stateOfHealthPercent`, the two
   cumulative counters and `odometerKm` hold their last value read while `obdConnected` was true.
   This covers the gap between drives, the reconnect at the next start, and an app restart (the
   values are saved), so they never drop to NaN or jump. They're per car (`vehicleProfileId`).

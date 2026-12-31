@@ -21,9 +21,6 @@ interface ObdTransport {
      * response with the '>' prompt and echoed command stripped, lines joined with '\n'.
      */
     suspend fun sendRaw(command: String): String
-
-    /** [sendRaw] for a command known to be slow; transports with a short normal timeout override this. */
-    suspend fun sendRaw(command: String, timeoutMillis: Long): String = sendRaw(command)
 }
 
 class ObdTransportException(message: String, cause: Throwable? = null) : Exception(message, cause)

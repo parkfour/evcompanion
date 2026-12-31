@@ -71,65 +71,9 @@ data class EvTelemetryPacket(
      */
     val sensorValues: Map<String, Float> = emptyMap(),
     val sensorUnits: Map<String, String> = emptyMap(),
-
-    // ---- Version 3 (EV Companion 0.99). Appended - treat as missing unless packetVersion >= 3. ----
-
-    /** Current the BMS is asking the charger for right now, A. NaN when the preset doesn't read it. */
-    val requestedChargeCurrentA: Float = Float.NaN,
-    /**
-     * [requestedChargeCurrentA] x pack voltage, kW - what the car asks for, vs [inputPowerKw] it gets.
-     * Rises through a session at constant current because the pack voltage climbs with SOC.
-     */
-    val requestedChargePowerKw: Float = Float.NaN,
-
-    // ---- Version 4 (EV Companion after 1.0.0 (83)). Appended - treat as missing unless packetVersion >= 4. ----
-
-    /**
-     * [POWERTRAIN_EV] or [POWERTRAIN_ICE]; read it through [powertrainOrDefault]. Nullable because
-     * a parcel from an older sender ends before this field and reads as null, which a non-null
-     * String would answer with an exception for every packet.
-     */
-    val powertrain: String? = POWERTRAIN_EV,
-    /** [FUEL_GASOLINE] or [FUEL_DIESEL], meaningful for ICE only; read it through [fuelTypeOrDefault]. */
-    val fuelType: String? = FUEL_GASOLINE,
-    /** Tank level, 0-100. */
-    val fuelLevelPercent: Float = Float.NaN,
-    /** Fuel burn as the car reports it, else worked out from its air flow. */
-    val fuelRateLitersPerHour: Float = Float.NaN,
-    /** Smoothed instantaneous consumption; NaN while (almost) stopped, 0 while coasting on fuel cut-off. */
-    val currentFuelEconomyLPer100Km: Float = Float.NaN,
-    val tripFuelEconomyLPer100Km: Float = Float.NaN,
-    /**
-     * Fuel burned while EV Companion was reading this car (idling included) - diff two packets for
-     * a segment's fuel. Only ever grows, across trips and app restarts; NaN until any is measured.
-     */
-    val cumulativeFuelUsedLiters: Double = Double.NaN,
-    val coolantTempCelsius: Float = Float.NaN,
-    val oilTempCelsius: Float = Float.NaN,
-    val transTempCelsius: Float = Float.NaN,
-
-    // ---- Version 5 (EV Companion after 1.0.0 (87)). Appended - treat as missing unless packetVersion >= 5. ----
-
-    /**
-     * The connected car's identification number: which car this is, whatever either app calls it.
-     * Blank when the car doesn't report one; null while it hasn't been asked yet (the first seconds
-     * of a connection) or no car is connected. Don't log it.
-     */
-    val vin: String? = null,
 ) : Parcelable {
-
-    /** [powertrain], or [POWERTRAIN_EV] from a sender that doesn't know the field. */
-    val powertrainOrDefault: String get() = powertrain?.takeIf { packetVersion >= 4 } ?: POWERTRAIN_EV
-
-    /** [fuelType], or [FUEL_GASOLINE] from a sender that doesn't know the field. */
-    val fuelTypeOrDefault: String get() = fuelType?.takeIf { packetVersion >= 4 } ?: FUEL_GASOLINE
-
     companion object {
-        const val CURRENT_VERSION = 5
-        const val POWERTRAIN_EV = "ev"
-        const val POWERTRAIN_ICE = "ice"
-        const val FUEL_GASOLINE = "gasoline"
-        const val FUEL_DIESEL = "diesel"
+        const val CURRENT_VERSION = 2
         const val CHARGE_PORT_UNKNOWN = -1
         const val CHARGE_PORT_NONE = 0
         const val CHARGE_PORT_AC = 1

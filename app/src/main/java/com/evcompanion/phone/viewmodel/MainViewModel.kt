@@ -1,7 +1,6 @@
 package com.evcompanion.phone.viewmodel
 
 import android.app.Application
-import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.evcompanion.App
@@ -14,34 +13,19 @@ import com.evcompanion.core.feedback.FeedbackRequest
 import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.polling.DecodedValue
 import com.evcompanion.core.polling.ObdPollingService
-import com.evcompanion.core.preset.ObdbConverter
 import com.evcompanion.core.preset.PidCategory
 import com.evcompanion.core.preset.Preset
 import com.evcompanion.core.preset.PresetCompatibilityAnalyzer
 import com.evcompanion.core.preset.PresetCompatibilityReport
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-/** One row of the Connect tab's saved list. */
-data class SavedCar(
-    val key: String,
-    val address: String,
-    val name: String,
-    val label: String?,
-    val adapterName: String,
-    val presetName: String,
-    val isIce: Boolean,
-)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -51,50 +35,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val activePresetId: StateFlow<String?> = container.presetRepository.activePresetId
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val connectionState: StateFlow<ObdConnectionState> = container.pollingEngine.connectionState
-    /** Saved adapters with the car each belongs to, most recently used first; null while loading. */
-    val savedCars: StateFlow<List<SavedCar>?> = combine(
-        container.adapterGarage.adapters,
-        container.presetRepository.presets,
-    ) { adapters, presets ->
-        adapters.map { a ->
-            val presetName = presets.firstOrNull { it.id == a.setup.presetId }?.displayName
-            SavedCar(
-                key = a.key,
-                address = a.address,
-                name = a.label ?: presetName ?: a.bluetoothName ?: a.address,
-                label = a.label,
-                adapterName = a.bluetoothName ?: a.address,
-                presetName = presetName ?: "Preset removed - pick another",
-                isIce = container.vehicleProfileRepository.load(a.setup).isIce,
-            )
-        }
-    }.flowOn(kotlinx.coroutines.Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, null)
-    private val checkPrefs = application.getSharedPreferences("car_check", android.content.Context.MODE_PRIVATE)
-    private val suggestionAnswered = MutableStateFlow(0)
-    /** A preset that fits the connected car better, going by what the car reports - until answered. */
-    val suggestedPreset: StateFlow<Preset?> = combine(
-        container.pollingEngine.carCheck,
-        container.pollingEngine.adapterKey,
-        container.presetRepository.activePresetId,
-        container.presetRepository.presets,
-        suggestionAnswered,
-    ) { check, key, activeId, presets, _ ->
-        check?.betterPreset(activeId)
-            ?.takeIf { checkPrefs.getString(key, null) != it }
-            ?.let { id -> presets.firstOrNull { it.id == id } }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    /** "Keep": not suggested again for this adapter. */
-    fun declineSuggestedPreset(preset: Preset) {
-        checkPrefs.edit().putString(adapterKey.value ?: return, preset.id).apply()
-        suggestionAnswered.value++
-    }
-
-    /** The adapter connected to or being tried. */
-    val adapterKey: StateFlow<String?> = container.pollingEngine.adapterKey
-    /** The adapter that setup changes are saved to - see AdapterGarage. */
-    val setupSession: StateFlow<String?> = container.adapterGarage.session
-    val vehicleProfile: StateFlow<com.evcompanion.core.vehicle.VehicleProfile> = container.pollingEngine.vehicleProfile
     val values: StateFlow<Map<String, DecodedValue>> = container.pollingEngine.values
 
     private val _bondedDevices = MutableStateFlow<List<BondedDevice>>(emptyList())
@@ -131,31 +71,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun forgetSensor(address: String) = viewModelScope.launch { container.sensorHub.forget(address) }
 
     fun selectPreset(preset: Preset) = viewModelScope.launch {
-        container.selectPreset(preset.id)
+        container.presetRepository.setActivePreset(preset.id)
     }
 
-    /** [key]: a saved adapter's key, or a replay address. */
-    fun connect(key: String) = ObdPollingService.start(getApplication(), listOf(key))
-
-    /** First connection to an adapter; [replacing] is the saved one that makes room for it. */
-    fun connectNew(address: String, bluetoothName: String?, label: String?, presetId: String, replacing: String? = null) =
-        viewModelScope.launch {
-            replacing?.let { container.forgetAdapter(it) }
-            container.connectNew(address, bluetoothName, label?.trim()?.ifBlank { null }, presetId)
-        }
-
-    fun retryConnect() {
-        (adapterKey.value ?: savedCars.value?.firstOrNull()?.key)?.let(::connect)
-    }
-
-    fun updateSavedCar(key: String, label: String, useCurrentSetup: Boolean) = viewModelScope.launch {
-        container.adapterGarage.rename(key, label)
-        if (useCurrentSetup) container.adapterGarage.useCurrentSetup(key)
-    }
-
-    /** Also disconnects when it is the one in use. */
-    fun forgetSavedCar(key: String) = viewModelScope.launch {
-        container.forgetAdapter(key)
+    fun connect(address: String) {
+        ObdPollingService.start(getApplication(), address)
     }
 
     fun disconnect() {
@@ -179,7 +99,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Makes [jsonText] the dashboard layout until reset - see DashboardConfigRepository. */
     fun importDashboardConfig(jsonText: String) = viewModelScope.launch {
         container.dashboardConfigRepository.importOverride(jsonText)
-        container.adapterGarage.setupChanged()
     }
 
     /** Name of the vehicle profile in effect for the active preset - see VehicleProfileRepository. */
@@ -197,16 +116,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun importVehicleProfile(jsonText: String) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         val presetId = container.presetRepository.activePresetId.first()
         _vehicleProfileWarnings.value = container.vehicleProfileRepository.import(presetId, jsonText)
-        container.setupFilesChanged()
-        refreshVehicleProfileState()
+        reloadVehicleProfile(presetId)
     }
 
     fun resetVehicleProfile() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         val presetId = container.presetRepository.activePresetId.first()
         container.vehicleProfileRepository.clear(presetId)
         _vehicleProfileWarnings.value = emptyList()
-        container.setupFilesChanged()
-        refreshVehicleProfileState()
+        reloadVehicleProfile(presetId)
     }
 
     /** Re-reads the active preset's profile into the polling engine (and the "imported" flag). */
@@ -214,68 +131,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _vehicleProfileImported.value = container.vehicleProfileRepository.hasImported(container.presetRepository.activePresetId.first())
     }
 
+    private fun reloadVehicleProfile(presetId: String?) {
+        container.pollingEngine.setVehicleProfile(container.vehicleProfileRepository.load(presetId))
+        _vehicleProfileImported.value = container.vehicleProfileRepository.hasImported(presetId)
+    }
+
     private val _presetImportError = MutableStateFlow<String?>(null)
     val presetImportError: StateFlow<String?> = _presetImportError.asStateFlow()
 
-    class ObdbFile(val suggestedName: String, val text: String)
-
-    /** An OBDb file waiting for the user to say which car it's for - see [importObdb]. */
-    private val _pendingObdb = MutableStateFlow<ObdbFile?>(null)
-    val pendingObdb: StateFlow<ObdbFile?> = _pendingObdb.asStateFlow()
-
-    /** Imports a PID file: a Torque-format CSV, or an OBDb signal set once its questions are answered. */
-    fun importPreset(fileBaseName: String, text: String) = viewModelScope.launch {
-        _presetImportError.value = importPidFile(fileBaseName, text)
-    }
-
-    /** Saves a CSV as a user preset and makes it the active one. Returns what went wrong, or null. */
-    private suspend fun importPidFile(fileBaseName: String, text: String): String? {
-        if (withContext(Dispatchers.Default) { ObdbConverter.isObdb(text) }) {
-            // Every OBDb file is called default.json, which says nothing about the car.
-            _pendingObdb.value = ObdbFile(fileBaseName.takeUnless { it.startsWith("default") }.orEmpty(), text)
-            return null
-        }
-        val id = container.presetRepository.importPreset(fileBaseName, text) ?: return "No usable PIDs found in $fileBaseName"
-        container.selectPreset(id)
-        return null
-    }
-
-    fun cancelObdbImport() {
-        _pendingObdb.value = null
-    }
-
-    /** Saves the pending OBDb file as a user preset with its own vehicle profile, and makes it the active one. */
-    fun importObdb(name: String, year: Int, kind: ObdbConverter.CarKind) = viewModelScope.launch {
-        val file = _pendingObdb.value ?: return@launch
-        _pendingObdb.value = null
-        _presetImportError.value = null
-        val result = runCatching {
-            withContext(Dispatchers.IO) {
-                ObdbConverter.convert(
-                    file.text, name, year, kind,
-                    standardCsv = container.presetRepository.bundledCsv(kind.presetId),
-                    baseProfileJson = container.vehicleProfileRepository.bundledText(kind.profileId),
-                )
-            }
-        }.onFailure { Log.w("MainViewModel", "OBDb import failed", it) }.getOrNull()
-        val id = result?.let { container.presetRepository.importPreset(name, it.csv) }
-        if (result == null || id == null) {
-            _presetImportError.value = "No usable signals for a $year car in this OBDb file"
-            return@launch
-        }
-        _vehicleProfileWarnings.value = withContext(Dispatchers.IO) {
-            container.vehicleProfileRepository.import(id, result.profileJson)
-        }
-        container.selectPreset(id)
-        container.setupFilesChanged()
-        refreshVehicleProfileState()
+    /** Saves a Torque-format PID CSV as a user preset and makes it the active one. */
+    fun importPreset(fileBaseName: String, csvText: String) = viewModelScope.launch {
+        val id = container.presetRepository.importPreset(fileBaseName, csvText)
+        _presetImportError.value = if (id == null) "No usable PIDs found in $fileBaseName" else null
+        id?.let { container.presetRepository.setActivePreset(it) }
     }
 
     fun deleteUserPreset(preset: Preset) = viewModelScope.launch {
         container.presetRepository.deleteUserPreset(preset.id)
-        // Or the next import under the same name would silently run on this one's profile.
-        withContext(Dispatchers.IO) { container.vehicleProfileRepository.clear(preset.id) }
-        container.adapterGarage.setupChanged()
     }
 
     val compatibilityReport: StateFlow<PresetCompatibilityReport?> = combine(
@@ -293,7 +165,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyBundledVehicleDashboard(presetId: String) = viewModelScope.launch {
         container.dashboardConfigRepository.applyBundledDashboard(presetId)
-        container.adapterGarage.setupChanged()
     }
 
     private val _isDownloadingPreset = MutableStateFlow(false)
@@ -305,12 +176,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadPresetFromUrl(urlString: String, customName: String? = null) = viewModelScope.launch {
         _isDownloadingPreset.value = true
         _downloadError.value = null
-        // Set before isDownloading clears: the dialog closes on "done, no error".
-        _downloadError.value = container.presetRepository.downloadPidFile(urlString, customName).fold(
-            onSuccess = { importPidFile(it.name, it.text) },
-            onFailure = { it.message ?: "Failed to download preset" },
-        )
+        val result = container.presetRepository.downloadPresetFromUrl(urlString, customName)
         _isDownloadingPreset.value = false
+        result.onFailure {
+            _downloadError.value = it.message ?: "Failed to download preset"
+        }
     }
 
     fun clearDownloadError() {
@@ -346,10 +216,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.dashboardLayoutConfig.setPressureUnit(unit)
     }
 
-    fun setFuelEconomyUnit(unit: com.evcompanion.core.units.FuelEconomyUnit) = viewModelScope.launch {
-        container.dashboardLayoutConfig.setFuelEconomyUnit(unit)
-    }
-
     fun setEfficiencyUnit(unit: com.evcompanion.core.units.EfficiencyUnit) = viewModelScope.launch {
         container.dashboardLayoutConfig.setEfficiencyUnit(unit)
     }
@@ -378,7 +244,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetDashboardConfig() = viewModelScope.launch {
         container.dashboardConfigRepository.clearOverride()
-        container.adapterGarage.setupChanged()
     }
 
     suspend fun createFeedbackBundle(request: FeedbackRequest): FeedbackBundle {

@@ -22,7 +22,7 @@ package com.evcompanion.core.obd
 object ObdResponseParser {
 
     private val ERROR_TOKENS = listOf(
-        "NO DATA", "UNABLE TO CONNECT", "CAN ERROR", "BUFFER FULL",
+        "NO DATA", "UNABLE TO CONNECT", "CAN ERROR", "BUS INIT", "BUFFER FULL",
         "STOPPED", "ERROR", "?", "FB ERROR", "DATA ERROR", "ERR"
     )
 
@@ -35,7 +35,7 @@ object ObdResponseParser {
     // A single hex digit (the ISO-TP consecutive-frame sequence number, 0-F) immediately
     // followed by ':' - marker of a frame boundary in ELM327 formatted multi-frame mode.
     private val FRAME_MARKER = Regex("(?=[0-9A-Fa-f]:)")
-    private val SEARCHING_NOTICE = Regex("(?i)SEARCHING\\.*|BUS INIT:?[ .]*(OK)?")
+    private val SEARCHING_NOTICE = Regex("(?i)SEARCHING\\.*|BUS INIT:?\\.*")
 
     fun parseBytes(rawResponse: String, expectedCommand: String? = null): ByteArray {
         val lines = rawResponse
@@ -44,9 +44,7 @@ object ObdResponseParser {
             .filter { it.isNotEmpty() }
 
         for (line in lines) {
-            // Older (non-CAN) cars answer the first request with "BUS INIT: OK" before the data:
-            // progress, not an error. "BUS INIT: ERROR" still leaves its ERROR behind.
-            val upper = line.replace(SEARCHING_NOTICE, "").trim().uppercase()
+            val upper = line.uppercase()
             ERROR_TOKENS.firstOrNull { upper == it || upper.startsWith(it) }?.let {
                 throw ObdErrorResponseException(line)
             }

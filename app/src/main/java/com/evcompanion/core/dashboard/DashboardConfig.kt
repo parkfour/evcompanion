@@ -71,11 +71,9 @@ data class TileDef(
 
 /** The conditions a tile's `"when"` can name. */
 object TileConditions {
-    /** Trip Companion is bound and streaming fresh trip packets. */
+    /** EV Route Planner is bound and streaming fresh trip packets. */
     const val ROUTE_PLANNER = "route_planner"
-    /** The vehicle profile says the car is a hybrid. */
-    const val HYBRID = "hybrid"
-    val ALL = setOf(ROUTE_PLANNER, HYBRID)
+    val ALL = setOf(ROUTE_PLANNER)
 }
 
 /**

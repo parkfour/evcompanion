@@ -11,7 +11,7 @@ EV Companion uses three configuration files, each with one job:
 A vehicle profile is what makes the app's own features (efficiency, trip distance, automatic switch to
 the Charging page, the diagnostics scan) work on a car other than the one a preset was written for.
 
-Import one from the phone app: **Settings tab → Vehicle profile → Import vehicle profile JSON**. It
+Import one from the phone app: **Preset tab → Vehicle profile → Import vehicle profile JSON**. It
 applies to the **currently selected preset**, and stays until you tap **Reset to default**.
 
 ---
@@ -20,8 +20,7 @@ applies to the **currently selected preset**, and stays until you tap **Reset to
 
 For the selected preset, the first of these that exists wins:
 
-1. A profile you imported for that preset. Importing an OBDb file creates one for you (see
-   [PID_CONFIG.md](PID_CONFIG.md)).
+1. A profile you imported for that preset.
 2. The profile bundled with the app for that preset (e.g. `vehicles/ioniq5_awd_77kwh.json`).
 3. The bundled generic profile (`vehicles/default.json`): standard OBD-II only, default polling
    speeds, no automatic charging detection.
@@ -55,10 +54,6 @@ to state what is different about your car.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `name` | String | `"Generic"` | Shown in the phone app so you can tell which profile is active. |
-| `powertrain` | `"ev"` or `"ice"` | `"ev"` | `"ice"` = a car that burns fuel (including non-plug-in hybrids): fuel economy, gas stations and the gas dashboard instead of charging and chargers. **An imported gas-car CSV needs a profile with `"powertrain": "ice"`**; without it the car is treated as an EV. |
-| `fuelType` | `"gasoline"` or `"diesel"` | `"gasoline"` | `"ice"` only. Picks the fuel-economy calculation and which gas stations are listed. |
-| `hybrid` | Boolean | `false` | `"ice"` only. `true` for a hybrid that doesn't plug in: shows the dashboard tiles marked `"when": "hybrid"`. |
-| `lowFuelThresholdPct` | Number | `15` | `"ice"` only. At or below this fuel level the gas station list is marked LOW FUEL. |
 | `roles` | Object | see below | Which PID plays which part in the app's calculations. |
 | `packCurrentPositiveIsDischarge` | Boolean | `true` | `true` if your BMS reports current as **positive while driving** and negative while charging. Set `false` if it's the other way round. |
 | `charging` | Object | see below | Thresholds for the automatic switch to the Charging page. |
@@ -81,22 +76,6 @@ row called `000_Battery Current`.
 | `energyDischarged` | `["Cumulative Energy Discharged"]` | Trip energy and trip efficiency. |
 | `energyCharged` | `["Cumulative Energy Charged"]` | Trip energy (regen) and trip efficiency. |
 | `motorSpeeds` | `[]` | **One entry per drive motor.** Charging detection only counts as "charging" when every listed motor is stopped, so regenerative braking never triggers it. Leave empty to turn charging detection off. |
-
-#### Combustion cars (`"powertrain": "ice"`)
-
-| Role | Default | Used for |
-|---|---|---|
-| `speed` | `["Vehicle Speed"]` | Fuel economy and trip distance. |
-| `fuelRate` | `["Engine Fuel Rate"]` | Fuel economy, preferred source. Must be in **L/h**. |
-| `maf` | `["Mass Air Flow"]` | Fuel economy when there is no fuel rate. Must be in **g/s**. |
-| `lambda` | `["Commanded Air-Fuel Ratio"]` | Diesel only: air flow is only usable together with this ratio (1.0 = stoichiometric). Without it, and without a fuel rate, economy shows `--`. |
-| `fuelLevel` | `["Fuel Level"]` | The low-fuel marking, in %. |
-| `rpm` | `["Engine RPM"]` | Checking that the car answers, and telling when the engine is off (hybrids, start-stop): no fuel is counted then. |
-
-`coolantTemp`, `oilTemp` and `transTemp` (in °C) are sent to Trip Companion. `intakeTemp`, `boostOrMap`, `barometricPressure` and
-`batteryVoltage` are accepted too, but nothing uses them yet: the dashboard finds those values by PID name.
-
-A minimal gas-car profile: `{ "name": "My van", "powertrain": "ice", "fuelType": "gasoline" }`
 
 ### Charging detection (`charging`)
 
@@ -146,13 +125,6 @@ say which Superchargers are Tesla-only, so a `Tesla-only` rule only works on Ope
 | `minIntervalMs` | Number | Minimum time between requests to this ECU. **Slow body modules can drop off the bus, or upset the car's own instrument cluster, if polled too fast**, so give them a generous value. ECUs not listed use 500 ms. |
 | `pidIntervalsMs` | Object | Per-command overrides of `minIntervalMs`, keyed by command without `0x`, e.g. `{ "220105": 5000 }` for a slowly changing value on an otherwise fast ECU. |
 | `receiveFilter` | String | For an ECU that **doesn't reply on its header + 8** (e.g. requests to `770` answered from `778`): the CAN ID to listen on. Sent to the adapter as `ATCRA`. If a module's PIDs all come back as `NO DATA` while others work, this is a likely cause. |
-| `flowControl` | Boolean | Send multi-frame flow control to the request ID itself (`ATFCSH`/`ATFCSD`/`ATFCSM1`). Needed when replies come from a non-standard ID, with extended addressing, and on most 29-bit OEM modules: if short answers work but long ones come back as `NO DATA` or `BUFFER FULL`, try this. |
-| `diagnosticSession` | String | UDS session to open (`10` + this byte) before asking this ECU, e.g. `"03"` (extended) for a BMS that hides some values in the default session. Re-sent every 2 s while the ECU is being polled. |
-
-`header` (here and in the preset's Header column) can be an 11-bit ID (`7E4`), an 11-bit ID with a
-CAN extended address (`6F1:07`, BMW; the adapter must support `ATCEA`, which many clones don't), or
-a full 29-bit ID (`18DACBF1`; the app switches the adapter to protocol 7 for it, and back to
-protocol 6 for 11-bit IDs).
 
 ---
 

@@ -34,8 +34,6 @@ import com.evcompanion.car.screens.dashboard.GaugeDrawing
 import com.evcompanion.car.screens.dashboard.GraphHistoryTracker
 import com.evcompanion.car.screens.dashboard.LineChartDrawing
 import com.evcompanion.car.screens.dashboard.MotorDriveTypeTracker
-import com.evcompanion.core.route.RoutePlannerRepository
-import com.evcompanion.core.route.withoutBattery
 import com.evcompanion.core.dashboard.DashboardConfig
 import com.evcompanion.core.dashboard.ColorRules
 import com.evcompanion.core.debug.DebugFileLogger
@@ -51,11 +49,8 @@ import com.evcompanion.core.units.UnitPreferences
 import com.evcompanion.core.units.Units
 import com.evcompanion.core.units.Units.inUnits
 import com.evcompanion.core.vehicle.VehicleProfile
-import com.evcompanion.core.obd.ObdConnectionState
 import com.evcompanion.core.obd.dtc.DtcScanState
 import com.evcompanion.core.poi.EvCharger
-import com.evcompanion.core.poi.GasStation
-import com.evcompanion.core.poi.NearbyStop
 import com.evcompanion.core.poi.EvChargerRepository
 import com.evcompanion.core.polling.DecodedValue
 import com.evcompanion.core.settings.MotorDriveType
@@ -66,12 +61,7 @@ import kotlin.math.roundToInt
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -141,9 +131,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private var page = 0
     private var driverOnRight = false
     private var motorDriveType: MotorDriveType = MotorDriveType.UNKNOWN
-    private var motorDriveTracker = MotorDriveTypeTracker()
-    /** The car [motorDriveTracker] is about; null while switching cars. */
-    private var motorDrivePresetId: String? = null
+    private val motorDriveTracker = MotorDriveTypeTracker()
     private var chargingDetector = ChargingDetector()
     private var chargingDetectorProfile: VehicleProfile? = null
     private var motorFrontFadeProgress = 1f
@@ -152,8 +140,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private var subscribedMediumNames: Set<String> = emptySet()
     private var subscribedSlowNames: Set<String> = emptySet()
     private var latestValues: Map<String, DecodedValue> = emptyMap()
-    @Volatile
-    private var connectionState: ObdConnectionState = container.pollingEngine.connectionState.value
     private var autoScanDtcOnHero = false
     private var unitPrefs = UnitPreferences.IMPERIAL
     private var dtcScanState: DtcScanState = DtcScanState.Idle
@@ -161,13 +147,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private var socFastChargeThresholdPercent = 30
     private var minFastChargePowerKw = 100
     private var nearbyChargers: List<EvCharger> = emptyList()
-    private var gasStations: List<GasStation> = emptyList()
-    private var gasLookupFailed = false
-    private val stopHitBoxes = mutableListOf<Pair<Rect, NearbyStop>>()
-    private var plannerPacket: com.parkfour.evrouteplanner.ipc.RouteTripPacket? = null
-    private val isIceCar: Boolean get() = container.pollingEngine.vehicleProfile.value.isIce
-    private val routeTripPacket: com.parkfour.evrouteplanner.ipc.RouteTripPacket?
-        get() = plannerPacket?.let { if (isIceCar) it.withoutBattery() else it }
+    private val socChargerHitBoxes = mutableListOf<Pair<Rect, EvCharger>>()
+    private var routeTripPacket: com.parkfour.evrouteplanner.ipc.RouteTripPacket? = null
 
     // Smallest number size each multi-value tile has needed, per slot size - see drawTileContent.
     // ponytail: never grows back within a session; reset on config reload if that ever bites.
@@ -250,13 +231,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
 
     private val surfaceCallback = object : SurfaceCallback {
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
-            // Every delivery is a new Surface object, often onto the same buffer queue (the host
-            // delivers twice when onStart and onResume both register). A queue accepts one CPU
-            // producer, and the old object stays connected until released - left to the garbage
-            // collector, lockCanvas failed on the new one for minutes and the dashboard froze.
-            val previous = surface
             surface = surfaceContainer.surface
-            if (previous !== surface) previous?.release()
             surfaceWidth = surfaceContainer.width
             surfaceHeight = surfaceContainer.height
             surfaceDensity = surfaceContainer.dpi / 160f
@@ -287,15 +262,17 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             val area = currentArea() ?: return
             val cfg = config ?: return
 
-            val titleH = currentTitleHeight(area)
-            val isTitleVisible = titleH > titleRowHeight(area) * 0.2f
+            val maxTitleH = titleRowHeight(area)
+            val currentTitleH = (maxTitleH * titleVisibilityProgress).toInt()
+            val isTitleVisible = titleVisibilityProgress > 0.2f
 
-            // Left cell is ~70% width of the top row (buttons occupy the right 30%). The title row
-            // collapses as it fades so the grid gets the space back; the hit box tracks its drawn
-            // height so a tap on the grid mid-fade isn't caught here.
+            // Left cell is ~70% width of the top row (buttons occupy the right 30%). The hit box
+            // tracks currentTitleH (not maxTitleH) so it never grows past the title's actual drawn
+            // height - otherwise, mid-fade, a tap on the tile grid underneath (which starts right
+            // at currentTitleH, same as the content area below) would be wrongly caught here instead.
             val leftCellRight = area.left + area.width() * 0.70f
             val hitTop = area.top.toFloat()
-            val hitBottom = area.top + titleH + 12f
+            val hitBottom = area.top + currentTitleH + 12f
 
             if (isTitleVisible && x in area.left.toFloat()..leftCellRight && y in hitTop..hitBottom) {
                 DebugFileLogger.i(TAG, "onClick -> cyclePage (title hit zone)")
@@ -303,21 +280,19 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                 return
             }
 
-            // Any user tap inside the drawable area shows/resets the title timer
-            if (area.contains(x.toInt(), y.toInt())) {
-                showTitle(4000L)
-            }
+            // Any user tap shows/resets the title timer
+            showTitle(4000L)
 
             val tiles = tilesForPage(cfg, page)
             if (tiles.isEmpty()) return
             val order = currentOrder(tiles)
             val secondaryCount = order.size - 1
 
-            val contentArea = Rect(area.left, area.top + titleH.toInt(), area.right, area.bottom)
+            val contentArea = Rect(area.left, area.top + currentTitleH, area.right, area.bottom)
             val layout = pageLayout(contentArea, secondaryCount)
             DebugFileLogger.i(
                 TAG,
-                "onClick area=$area titleH=${titleH.toInt()} bigRect=${layout.bigRect} " +
+                "onClick area=$area currentTitleH=$currentTitleH bigRect=${layout.bigRect} " +
                     "gridLeft=${layout.gridLeft} gridTop=${layout.gridTop} cardW=${layout.cardW} cardH=${layout.cardH} cols=${layout.cols}",
             )
 
@@ -327,12 +302,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     handleDiagnosticsHeroClick()
                     return
                 }
-                if (heroTile.id == "route_planner" && routeTripPacket?.hasActiveTrip != true) {
-                    openPlannerTrip()
-                    return
-                }
-                if (isSocHeroTile(heroTile) || heroTile.id == GAS_STATIONS_TILE) {
-                    if (handleStopListClick(x.toInt(), y.toInt())) {
+                if (isSocHeroTile(heroTile)) {
+                    if (handleSocHeroClick(x.toInt(), y.toInt())) {
                         return
                     }
                 }
@@ -354,8 +325,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                 return
             }
 
-            if (secondaryCount < 1 || x < layout.gridLeft || y < layout.gridTop) {
-                DebugFileLogger.i(TAG, "onClick -> no-op (secondaryCount=$secondaryCount outsideGrid=${x < layout.gridLeft || y < layout.gridTop})")
+            if (secondaryCount < 1) {
+                DebugFileLogger.i(TAG, "onClick -> no-op (secondaryCount < 1)")
                 return
             }
             val col = ((x - layout.gridLeft) / (layout.cardW + layout.gapX)).toInt()
@@ -369,13 +340,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                 DebugFileLogger.i(TAG, "onClick -> no-op (slot=$slot >= secondaryCount=$secondaryCount)")
                 return
             }
-            val navHit = nearestStopNavHit
-            if (tiles[order[slot + 1]].id in STOP_TILES && navHit != null && navHit.first.contains(x.toInt(), y.toInt())) {
-                navigateTo(navHit.second)
-                return
-            }
-            if (tiles[order[slot + 1]].id == "route_planner" && routeTripPacket?.hasActiveTrip != true) {
-                openPlannerTrip()
+            val navHit = nearestChargerNavHit
+            if (tiles[order[slot + 1]].id == "nearby_chargers" && navHit != null && navHit.first.contains(x.toInt(), y.toInt())) {
+                navigateToCharger(navHit.second)
                 return
             }
             DebugFileLogger.i(TAG, "onClick -> promoteAt(slot=$slot)")
@@ -389,11 +356,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
 
         override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
-            // Deliberately keeps `surface`: at startup the host can deliver a new surface before
-            // destroying the old one, and each IPC delivery is a new Surface object, so a late
-            // destroy can't be told apart from the current one - nulling here froze the dashboard
-            // for good. redraw() skips an invalid surface, and the next onSurfaceAvailable replaces it.
-            DebugFileLogger.i(TAG, "onSurfaceDestroyed stillValid=${surface?.isValid}")
+            titleHideJob?.cancel()
+            titleAnimJob?.cancel()
+            surface = null
         }
     }
 
@@ -450,9 +415,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
-                // Frees the buffer queue for the next session's screen - see onSurfaceAvailable.
-                surface?.release()
-                surface = null
                 container.pollingEngine.unsubscribeNames(subscribedNames)
                 container.pollingEngine.unsubscribeMediumNames(subscribedMediumNames)
                 container.pollingEngine.unsubscribeSlowNames(subscribedSlowNames)
@@ -493,13 +455,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
 
         lifecycleScope.launch {
-            container.pollingEngine.connectionState.collect {
-                connectionState = it
-                redraw()
-            }
-        }
-
-        lifecycleScope.launch {
             container.pollingEngine.dtcScanState.collect {
                 dtcScanState = it
                 redraw()
@@ -529,26 +484,13 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
 
         lifecycleScope.launch {
-            combine(container.gasStationRepository.nearby, container.gasStationRepository.lookupFailed, ::Pair).collect { (stations, failed) ->
-                gasStations = stations
-                gasLookupFailed = failed
-                redraw()
-            }
-        }
-
-        lifecycleScope.launch {
-            // Seeds the already-known AWD/RWD-only determination once per car, so a re-pushed screen
+            // Seeds the already-known AWD/RWD-only determination once, so a re-pushed screen
             // doesn't have to re-run the 30s detection from scratch - see MotorDriveTypeTracker.
-            container.pollingEngine.activePresetState.map { it?.id }.distinctUntilChanged().filterNotNull().collectLatest { id ->
-                motorDrivePresetId = null
-                val persisted = container.dashboardLayoutConfig.motorDriveType(id).first()
-                motorDriveType = persisted
-                motorDriveTracker = MotorDriveTypeTracker(persisted)
-                motorDrivePresetId = id
-                motorFadeJob?.cancel()
-                motorFrontFadeProgress = if (persisted == MotorDriveType.RWD_ONLY) 0f else 1f
-                redraw()
-            }
+            val persisted = container.dashboardLayoutConfig.motorDriveType.first()
+            motorDriveType = persisted
+            motorDriveTracker.seed(persisted)
+            motorFrontFadeProgress = if (persisted == MotorDriveType.RWD_ONLY) 0f else 1f
+            redraw()
         }
 
         lifecycleScope.launch {
@@ -569,9 +511,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         lifecycleScope.launch {
             // Re-derives which PIDs to poll whenever the active preset (re)loads, since tile
             // values are looked up by name against it - see neededPidNames().
-            // An imported profile can turn the hybrid tiles on without the preset changing.
-            combine(container.pollingEngine.activePresetState, container.pollingEngine.vehicleProfile.map { it.hybrid }.distinctUntilChanged(), ::Pair)
-                .collect { updateSubscriptionsForPage() }
+            container.pollingEngine.activePresetState.collect { updateSubscriptionsForPage() }
         }
 
         lifecycleScope.launch {
@@ -588,8 +528,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
 
         lifecycleScope.launch {
             container.routePlannerRepository.tripPacket.collect { packet ->
-                val linkChanged = (packet == null) != (plannerPacket == null)
-                plannerPacket = packet
+                val linkChanged = (packet == null) != (routeTripPacket == null)
+                routeTripPacket = packet
                 // Planner link came or went: route tiles swap in/out, so the polled PIDs change too.
                 if (linkChanged) updateSubscriptionsForPage()
                 invalidateHeroPanelThrottled()
@@ -599,7 +539,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     }
 
     private fun updateMotorDriveType(values: Map<String, DecodedValue>) {
-        val presetId = motorDrivePresetId ?: return
         val motorTile = config?.pages.orEmpty().flatMap { it.tiles }.firstOrNull { it.id == "motor_rpm" } ?: return
         val frontValue = motorTile.values.getOrNull(0)?.resolve(values)?.value
         val previous = motorDriveTracker.driveType
@@ -607,7 +546,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         if (updated == previous) return
 
         motorDriveType = updated
-        lifecycleScope.launch { container.dashboardLayoutConfig.setMotorDriveType(presetId, updated) }
+        lifecycleScope.launch { container.dashboardLayoutConfig.setMotorDriveType(updated) }
         animateMotorFrontFade(target = if (updated == MotorDriveType.RWD_ONLY) 0f else 1f)
     }
 
@@ -655,6 +594,18 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_dashboard_switch)).build())
             .setOnClickListener { cyclePage() }
             .build()
+        val themeAction = Action.Builder()
+            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_theme)).build())
+            .setOnClickListener {
+                lifecycleScope.launch { container.dashboardLayoutConfig.cycleTheme() }
+            }
+            .build()
+        val flipSideAction = Action.Builder()
+            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_swap_horiz)).build())
+            .setOnClickListener {
+                lifecycleScope.launch { container.dashboardLayoutConfig.setDriverOnRight(!driverOnRight) }
+            }
+            .build()
         val menuAction = Action.Builder()
             .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_menu)).build())
             .setOnClickListener { screenManager.push(HomeScreen(carContext, container)) }
@@ -663,6 +614,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         return mapTemplate(
             ActionStrip.Builder()
                 .addAction(cycleAction)
+                .addAction(themeAction)
+                .addAction(flipSideAction)
                 .addAction(menuAction)
                 .build()
         )
@@ -715,7 +668,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             tile.id == "route_planner" -> {
                 val packet = routeTripPacket
                 if (packet?.hasActiveTrip == true) packet.destinationName.ifEmpty { tile.label }
-                else if (RoutePlannerRepository.hasRecentCompletedTrip(packet, System.currentTimeMillis())) "Arrived"
                 else packet?.tripStatsTitle?.takeIf { it.isNotBlank() } ?: tile.label
             }
             else -> tile.label
@@ -730,11 +682,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     if (!packet.projectedArrivalSocPercent.isNaN()) {
                         "$distStr · arrive ~${packet.projectedArrivalSocPercent.toInt()}%"
                     } else distStr
-                } else if (packet != null && RoutePlannerRepository.hasRecentCompletedTrip(packet, System.currentTimeMillis())) {
-                    arrivedSummary(packet)
                 } else if (packet != null && !packet.tripStatsDistanceKm.isNaN() && packet.tripStatsDistanceKm > 0) {
                     val (d, u) = Units.convert(packet.tripStatsDistanceKm, "km", unitPrefs)
-                    "${String.format(Locale.US, "%.1f", d)} $u${kwhText(packet.tripStatsNetKwh)}"
+                    "${String.format(Locale.US, "%.1f", d)} $u · ${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh"
                 } else formatGaugeValue(value, true, decimals(value))
             }
             else -> formatGaugeValue(value, true, decimals(value))
@@ -778,28 +728,21 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         val actions = mutableListOf<Action>()
         when {
             tile.id == "diagnostics" -> {
-                if (connectionState is ObdConnectionState.Connected) {
-                    val label = when (val st = dtcScanState) {
-                        is DtcScanState.Completed -> if (st.result.codes.isEmpty()) "Re-scan"
-                            else if (System.currentTimeMillis() < clearDtcArmedUntilMillis) "Confirm clear" else "Clear codes"
-                        is DtcScanState.Error -> "Retry"
-                        is DtcScanState.Scanning, is DtcScanState.Clearing -> null
-                        is DtcScanState.Idle -> "Scan"
-                    }
-                    if (label != null) actions += action(label) { handleDiagnosticsHeroClick(); invalidate() }
+                val label = when (val st = dtcScanState) {
+                    is DtcScanState.Completed -> if (st.result.codes.isEmpty()) "Re-scan"
+                        else if (System.currentTimeMillis() < clearDtcArmedUntilMillis) "Confirm clear" else "Clear codes"
+                    is DtcScanState.Error -> "Retry"
+                    is DtcScanState.Scanning, is DtcScanState.Clearing -> null
+                    is DtcScanState.Idle -> "Scan"
                 }
+                if (label != null) actions += action(label) { handleDiagnosticsHeroClick(); invalidate() }
             }
-            tile.id == "route_planner" && routeTripPacket?.hasActiveTrip == true ->
-                actions += action("Next leg") { openPlannerTrip() }
             isSocHeroTile(tile) -> {
                 val nearest = EvChargerRepository.filterChargers(
                     chargersForThisCar(), findValue(latestValues, SOC_PID_NAMES)?.value,
                     socFastChargeThresholdPercent, minFastChargePowerKw, limit = 1,
                 ).chargers.firstOrNull()
-                if (nearest != null) actions += action("Nearest charger") { navigateTo(nearest.toStop()) }
-            }
-            tile.id == GAS_STATIONS_TILE -> stationsForThisCar().firstOrNull()?.let { nearest ->
-                actions += action("Nearest gas station") { navigateTo(nearest) }
+                if (nearest != null) actions += action("Nearest charger") { navigateToCharger(nearest) }
             }
         }
         val detail = tile.detail?.let { config?.detailViews?.get(it) }
@@ -817,11 +760,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private fun cyclePage() {
         val pageCount = config?.pages?.size ?: return
         if (pageCount == 0) return
-        // The host-drawn hero card follows a page switch even when the surface doesn't - this line
-        // in a shared debug log says which part of the surface path is stuck.
-        val s = surface
-        DebugFileLogger.i(TAG, "cyclePage isStarted=$isStarted surface=${s != null} valid=${s?.isValid} " +
-            "lockFailuresInARow=$lockFailuresInARow framesPosted=$framesPosted")
         showPage((page + 1) % pageCount)
     }
 
@@ -832,7 +770,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private fun checkAutoSwitchToCharging(values: Map<String, DecodedValue>) {
         // PID roles, sign convention and thresholds all come from the vehicle profile.
         val profile = container.pollingEngine.vehicleProfile.value
-        if (profile.isIce) return
         if (profile !== chargingDetectorProfile) {
             chargingDetectorProfile = profile
             chargingDetector = ChargingDetector(
@@ -850,8 +787,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
 
     private fun showPage(index: Int) {
         page = index
-        orderByPage.clear()
-        gridTextSizes.clear()
         updateSubscriptionsForPage()
         showTitle(4000L)
         checkAutoScanDiagnostics()
@@ -932,10 +867,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private fun tilesForPage(cfg: DashboardConfig, pageIndex: Int): List<TileDef> =
         resolveTiles(cfg.pages.getOrNull(pageIndex)?.tiles ?: emptyList(), activeTileConditions())
 
-    private fun activeTileConditions(): Set<String> = setOfNotNull(
-        TileConditions.ROUTE_PLANNER.takeIf { routeTripPacket != null },
-        TileConditions.HYBRID.takeIf { container.pollingEngine.vehicleProfile.value.hybrid },
-    )
+    private fun activeTileConditions(): Set<String> =
+        if (routeTripPacket != null) setOf(TileConditions.ROUTE_PLANNER) else emptySet()
 
     private fun currentOrder(tiles: List<TileDef>): MutableList<Int> =
         orderByPage.getOrPut(page) { tiles.indices.toMutableList() }
@@ -967,7 +900,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     }
 
     private var lockFailuresInARow = 0
-    private var framesPosted = 0L
 
     private fun redraw() {
         if (!isStarted) return
@@ -976,11 +908,11 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         val canvas = try {
             s.lockCanvas(null).also { lockFailuresInARow = 0 }
         } catch (e: Exception) {
-            // Skip just this frame and keep the surface: the next redraw retries. Dropping the
-            // surface here used to freeze the dashboard on its first frame for good.
-            // Logged at 1, 10, 100... so a surface that never recovers still shows up in the log.
-            val n = ++lockFailuresInARow
-            if (n.toString().trimEnd('0') == "1") DebugFileLogger.w(TAG, "lockCanvas failed x$n: $e")
+            // Skip just this frame and keep the surface: the next redraw retries. The host can
+            // deliver the same surface twice in a row (MapWithContentTemplate does) and the first
+            // lock right after the second delivery can fail once; dropping the surface here used
+            // to freeze the dashboard on its first frame for good.
+            if (lockFailuresInARow++ == 0) DebugFileLogger.w(TAG, "lockCanvas failed (will retry): $e")
             null
         } ?: return
         try {
@@ -1001,7 +933,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             // lockCanvas and here - losing this one frame is harmless, crashing isn't.
             try {
                 s.unlockCanvasAndPost(canvas)
-                framesPosted++
             } catch (e: Exception) {
                 // Ignored - surface already gone.
             }
@@ -1017,28 +948,24 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     private fun titleRowHeight(area: Rect): Float =
         (area.height() * 0.22f).coerceIn(90f, 140f).coerceAtMost(area.height() * 0.35f)
 
-    /** Drawn title height: collapses with the fade, but stays open while the adapter status needs showing. */
-    private fun currentTitleHeight(area: Rect): Float {
-        val progress = if (connectionState is ObdConnectionState.Connected) titleVisibilityProgress else 1f
-        return titleRowHeight(area) * progress
-    }
-
     // ---- Rendering: 1 big value on the driver's side + a static 2-row grid of secondary tiles ----
 
     private fun drawMasterDetail(canvas: Canvas, area: Rect, cfg: DashboardConfig) {
         val tiles = tilesForPage(cfg, page)
         if (tiles.isEmpty()) return
 
-        val titleH = currentTitleHeight(area)
-        val contentArea = Rect(area.left, area.top + titleH.toInt(), area.right, area.bottom)
+        val maxTitleH = titleRowHeight(area)
+        val currentTitleH = (maxTitleH * titleVisibilityProgress).toInt()
+
+        val contentArea = Rect(area.left, area.top + currentTitleH, area.right, area.bottom)
 
         val order = currentOrder(tiles)
         val layout = pageLayout(contentArea, order.size - 1)
         if (!layout.bigRect.isEmpty) drawPrimary(canvas, layout, tiles[order[0]])
         drawSecondaryGrid(canvas, layout, order.drop(1).map { tiles[it] })
 
-        if (titleH > 0f) {
-            val titleRect = Rect(area.left, area.top, area.right, (area.top + titleH).toInt())
+        if (titleVisibilityProgress > 0f) {
+            val titleRect = Rect(area.left, area.top, area.right, (area.top + maxTitleH).toInt())
             val pageDef = cfg.pages.getOrNull(page)
             val labelText = pageDef?.title?.takeIf { it.isNotBlank() } ?: pageDef?.label ?: ""
             drawDashboardTitle(canvas, titleRect, labelText, titleVisibilityProgress, cfg.pages.size)
@@ -1151,14 +1078,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         LineChartDrawing.draw(canvas, rect, panel.label ?: "", series, panel.windowSeconds, System.currentTimeMillis(), activeTheme)
     }
 
-    private fun connectionStatusLabel(state: ObdConnectionState): Pair<String, Int>? = when (state) {
-        ObdConnectionState.Connected -> null
-        ObdConnectionState.Disconnected -> "Adapter not connected" to activeTheme.textSecondaryColor
-        ObdConnectionState.Connecting -> "Connecting to adapter\u2026" to activeTheme.textSecondaryColor
-        ObdConnectionState.Initializing -> "Initializing adapter\u2026" to activeTheme.textSecondaryColor
-        is ObdConnectionState.Error -> "Adapter: ${state.message}" to Color.parseColor("#EF5350")
-    }
-
     private fun drawDashboardTitle(
         canvas: Canvas,
         rect: Rect,
@@ -1166,8 +1085,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         visibilityProgress: Float,
         pageCount: Int,
     ) {
-        val status = connectionStatusLabel(connectionState)
-        if ((visibilityProgress <= 0f || label.isBlank()) && status == null) return
+        if (visibilityProgress <= 0f || label.isBlank()) return
 
         val alphaFrac = visibilityProgress.coerceIn(0f, 1f)
         val textC = activeTheme.textPrimaryColor
@@ -1186,106 +1104,61 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         val dotsReserve = if (pageCount > 1) totalDotsW + padX else 0f
         val availableTextW = (maxUsableW - dotsReserve).coerceAtLeast(40f)
 
-        var dotsEndX = labelLeft
-        if (alphaFrac > 0f && label.isNotBlank()) {
-            // Left-justified title typography scaled to fit cell height and width
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = activeTheme.valueTypeface ?: Typeface.DEFAULT_BOLD
-                textAlign = Paint.Align.LEFT
-            }
+        // Left-justified title typography scaled to fit cell height and width
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = activeTheme.valueTypeface ?: Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.LEFT
+        }
 
-            var textSize = (rect.height() * 0.65f).coerceIn(28f, 96f)
+        var textSize = (rect.height() * 0.65f).coerceIn(28f, 96f)
+        textPaint.textSize = textSize
+        val measuredW = textPaint.measureText(label)
+        if (measuredW > availableTextW && measuredW > 0f) {
+            textSize = (textSize * (availableTextW / measuredW)).coerceAtLeast(14f)
             textPaint.textSize = textSize
-            val measuredW = textPaint.measureText(label)
-            if (measuredW > availableTextW && measuredW > 0f) {
-                textSize = (textSize * (availableTextW / measuredW)).coerceAtLeast(14f)
-                textPaint.textSize = textSize
-            }
+        }
 
-            textPaint.color = Color.argb(
-                (255 * alphaFrac).toInt(),
-                Color.red(textC),
-                Color.green(textC),
-                Color.blue(textC),
-            )
+        textPaint.color = Color.argb(
+            (255 * alphaFrac).toInt(),
+            Color.red(textC),
+            Color.green(textC),
+            Color.blue(textC),
+        )
 
-            val centerY = rect.exactCenterY()
-            val fontMetrics = textPaint.fontMetrics
-            val textBaseline = centerY - (fontMetrics.descent + fontMetrics.ascent) / 2f
-            canvas.drawText(label, labelLeft, textBaseline, textPaint)
+        val centerY = rect.exactCenterY()
+        val fontMetrics = textPaint.fontMetrics
+        val textBaseline = centerY - (fontMetrics.descent + fontMetrics.ascent) / 2f
+        canvas.drawText(label, labelLeft, textBaseline, textPaint)
 
+        // Page indicator dots placed right after the label if multiple dashboards exist
+        if (pageCount > 1) {
             val finalLabelW = textPaint.measureText(label)
-            dotsEndX = labelLeft + finalLabelW + padX
+            val dotStartX = labelLeft + finalLabelW + padX
+            val activeDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = Color.argb(
+                    (240 * alphaFrac).toInt(),
+                    Color.red(textC),
+                    Color.green(textC),
+                    Color.blue(textC),
+                )
+            }
+            val inactiveDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = Color.argb(
+                    (70 * alphaFrac).toInt(),
+                    Color.red(textC),
+                    Color.green(textC),
+                    Color.blue(textC),
+                )
+            }
 
-            // Page indicator dots placed right after the label if multiple dashboards exist
-            if (pageCount > 1) {
-                val dotStartX = dotsEndX
-                val activeDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = Color.argb(
-                        (240 * alphaFrac).toInt(),
-                        Color.red(textC),
-                        Color.green(textC),
-                        Color.blue(textC),
-                    )
-                }
-                val inactiveDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = Color.argb(
-                        (70 * alphaFrac).toInt(),
-                        Color.red(textC),
-                        Color.green(textC),
-                        Color.blue(textC),
-                    )
-                }
-
-                for (p in 0 until pageCount) {
-                    val dx = dotStartX + p * dotSpacing
-                    val r = if (p == page) dotRadius * 1.15f else dotRadius
-                    canvas.drawCircle(dx, centerY, r, if (p == page) activeDotPaint else inactiveDotPaint)
-                }
-                dotsEndX = dotStartX + totalDotsW + padX
+            for (p in 0 until pageCount) {
+                val dx = dotStartX + p * dotSpacing
+                val r = if (p == page) dotRadius * 1.15f else dotRadius
+                canvas.drawCircle(dx, centerY, r, if (p == page) activeDotPaint else inactiveDotPaint)
             }
         }
-
-        if (status != null) {
-            val (statusText, statusColor) = status
-            val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textAlign = Paint.Align.LEFT
-                textSize = (rect.height() * 0.24f).coerceIn(14f * surfaceDensity, 24f * surfaceDensity)
-                color = statusColor
-            }
-            val statusLeft = if (alphaFrac > 0f && label.isNotBlank()) dotsEndX else labelLeft
-            val statusAvailW = (cellRight - statusLeft).coerceAtLeast(40f)
-            val drawnStatus = ellipsize(statusPaint, statusText, statusAvailW)
-            val fm = statusPaint.fontMetrics
-            val statusBaseline = rect.exactCenterY() - (fm.descent + fm.ascent) / 2f
-            canvas.drawText(drawnStatus, statusLeft, statusBaseline, statusPaint)
-        } else if (alphaFrac > 0f) {
-            val hintAvailW = cellRight - dotsEndX
-            if (hintAvailW > 80f) {
-                val secC = activeTheme.textSecondaryColor
-                val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    textAlign = Paint.Align.LEFT
-                    textSize = (rect.height() * 0.20f).coerceIn(12f * surfaceDensity, 18f * surfaceDensity)
-                    color = Color.argb((180 * alphaFrac).toInt(), Color.red(secC), Color.green(secC), Color.blue(secC))
-                }
-                val hint = ellipsize(hintPaint, "Tap title: next page \u00B7 Tap tile: swap", hintAvailW)
-                val fm = hintPaint.fontMetrics
-                val hintBaseline = rect.exactCenterY() - (fm.descent + fm.ascent) / 2f
-                canvas.drawText(hint, dotsEndX, hintBaseline, hintPaint)
-            }
-        }
-    }
-
-    private fun resolveCardColor(tile: TileDef): Int {
-        val rules = tile.backgroundColorRules ?: return activeTheme.defaultCardColor
-        if (tile.id == "tires" && !tile.values.all { it.resolve(latestValues) != null }) {
-            return activeTheme.defaultCardColor
-        }
-        val matched = rules.rules.firstOrNull { it.matches(null, latestValues) }?.color
-        if (matched != null) return matched
-        return if (rules.defaultColor == 0xFF1C1C1C.toInt()) activeTheme.defaultCardColor else rules.defaultColor
     }
 
     private fun drawPrimary(canvas: Canvas, layout: PageLayout, tile: TileDef) {
@@ -1296,13 +1169,12 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             (layout.bigRect.right - pad).toInt(),
             (layout.bigRect.bottom - pad).toInt(),
         )
-        val cardColor = resolveCardColor(tile)
+        val cardColor = tile.backgroundColorRules?.resolve(null, latestValues) ?: activeTheme.defaultCardColor
         GaugeDrawing.drawCard(canvas, inner, cardColor, theme = activeTheme)
         when {
             tile.id == "diagnostics" -> drawDiagnosticsHero(canvas, inner, tile)
-            tile.id == "route_planner" -> drawTileContent(canvas, inner, tile, big = true)
+            tile.id == "route_planner" -> drawRoutePlannerHero(canvas, inner, tile)
             isSocHeroTile(tile) -> drawSocChargersHero(canvas, inner, tile)
-            tile.id == GAS_STATIONS_TILE -> drawGasStationsHero(canvas, inner)
             tile.id == "motor_rpm" && tile.values.size > 2 -> drawMotorsPedalHero(canvas, inner, tile)
             tile.hero.type == HeroType.GRAPH -> drawGraphHero(canvas, inner, tile)
             tile.hero.type == HeroType.DIAL && tile.values.size > 1 -> {
@@ -1323,7 +1195,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             val left = layout.gridLeft + col * (layout.cardW + layout.gapX)
             val top = layout.gridTop + row * (layout.cardH + layout.gapY)
             val rect = Rect(left, top, left + layout.cardW, top + layout.cardH)
-            val cardColor = resolveCardColor(tile)
+            val cardColor = tile.backgroundColorRules?.resolve(null, latestValues) ?: activeTheme.defaultCardColor
             GaugeDrawing.drawCard(canvas, rect, cardColor, theme = activeTheme)
             drawTileContent(canvas, rect, tile, big = false)
         }
@@ -1439,10 +1311,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             return
         }
         if (tile.id == "route_planner") {
-            val packet = routeTripPacket
-            if (packet != null && RoutePlannerRepository.hasRecentCompletedTrip(packet, System.currentTimeMillis())) {
-                drawCompletedTrip(canvas, rect, packet, big)
-            } else if (big) {
+            if (big) {
                 drawRoutePlannerHero(canvas, rect, tile)
             } else {
                 drawRoutePlannerSecondary(canvas, rect, tile)
@@ -1451,13 +1320,13 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
         if (tile.id == "efficiency" && !big) {
             val packet = routeTripPacket
-            if (packet?.hasActiveTrip == true && !packet.expectedEfficiencyWhPerKm.isNaN()) {
+            if (packet != null && !packet.expectedEfficiencyWhPerKm.isNaN()) {
                 drawEfficiencyTileWithPlan(canvas, rect, tile, packet)
                 return
             }
         }
-        if (tile.id in STOP_TILES && !big) {
-            drawNearestStopTile(canvas, rect, tile)
+        if (tile.id == "nearby_chargers" && !big) {
+            drawNearestChargerTile(canvas, rect, tile)
             return
         }
         if (tile.id == "motor_rpm" && motorDriveType == MotorDriveType.RWD_ONLY && tile.values.size > 2) {
@@ -1512,12 +1381,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             }
             return
         }
-        val minLabelPx = 14f * surfaceDensity
-        val minValuePx = 24f * surfaceDensity
-        val headingSize = (rect.height() * (if (big) 0.06f else 0.13f))
-            .coerceAtMost(rect.width() * 0.08f)
-            .coerceAtLeast(minLabelPx)
-            .coerceAtMost(rect.height() * 0.25f)
+        val headingSize = (rect.height() * (if (big) 0.06f else 0.13f)).coerceAtMost(rect.width() * 0.08f)
         val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = activeTheme.headingColor
             textAlign = Paint.Align.CENTER
@@ -1542,10 +1406,9 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         // Words like REGEN fit their own cell (drawReadout shrinks them) - letting them set the
         // shared size would shrink every number, and the ratchet below would keep it shrunk.
         val fitted = cells.indices.filter { texts[it].firstOrNull()?.isLetter() != true }.minOfOrNull { i ->
-            val base = (cells[i].rect.height() * (if (big) 0.34f else 0.42f)).coerceIn(minValuePx, 60f * surfaceDensity)
-                .coerceAtMost(cells[i].rect.height() * 0.6f) // 4-value tiles: the dp floor must not overflow the cell
+            val base = (cells[i].rect.height() * (if (big) 0.34f else 0.42f)).coerceIn(10f, 60f)
             GaugeDrawing.fitReadoutSize(base, texts[i], cells[i].rect.width() * 0.98f, activeTheme)
-        } ?: minValuePx
+        } ?: 10f
         // Only ever shrink while the slot stays the same size - otherwise "9.9" -> "10.2" -> "9.8"
         // makes the whole tile pulse as the extra digit comes and goes.
         val slotKey = "${tile.id}:${rect.width()}x${rect.height()}"
@@ -1562,7 +1425,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                 maxWidth = cell.rect.width() * 0.98f,
                 theme = activeTheme,
                 alpha = alpha,
-                minLabelSize = minLabelPx,
             )
             if (tile.id.startsWith("motor_rpm") && sub.pidNames.any { it.contains("Accel", ignoreCase = true) }) {
                 drawPedalBar(canvas, cell.rect, sub.resolve(latestValues)?.value, tile.gaugeColorRules)
@@ -1584,15 +1446,15 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         canvas.drawRoundRect(fill, barH / 2f, barH / 2f, paint)
     }
 
-    /** Where the small stations tile drew its NAV button, so a tap there navigates instead of promoting. */
-    private var nearestStopNavHit: Pair<Rect, NearbyStop>? = null
+    /** Where the small chargers tile drew its NAV button, so a tap there navigates instead of promoting. */
+    private var nearestChargerNavHit: Pair<Rect, EvCharger>? = null
 
     /**
-     * The chargers (or gas stations) tile when it is NOT the hero: just the nearest one (same filter
-     * as the hero's list) with its badge and a NAV button - no second SoC dial beside the SoC tile.
+     * The chargers tile when it is NOT the hero: just the nearest charger (same filter as the
+     * hero's list) with its max rate and a NAV button - no second SoC dial beside the SoC tile.
      */
-    private fun drawNearestStopTile(canvas: Canvas, rect: Rect, tile: TileDef) {
-        nearestStopNavHit = null
+    private fun drawNearestChargerTile(canvas: Canvas, rect: Rect, tile: TileDef) {
+        nearestChargerNavHit = null
         val w = rect.width().toFloat()
         val h = rect.height().toFloat()
         val pad = w * 0.07f
@@ -1605,22 +1467,23 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
         canvas.drawText(tile.label, rect.exactCenterX(), rect.top + headingSize * 1.4f, headingPaint)
 
-        val stop = if (tile.id == GAS_STATIONS_TILE) stationsForThisCar().firstOrNull() else EvChargerRepository.filterChargers(
+        val soc = tile.values.firstOrNull()?.resolve(latestValues)?.value
+        val charger = EvChargerRepository.filterChargers(
             chargers = chargersForThisCar(),
-            currentSocPercent = tile.values.firstOrNull()?.resolve(latestValues)?.value,
+            currentSocPercent = soc,
             socThresholdPercent = socFastChargeThresholdPercent,
             minPowerKw = minFastChargePowerKw,
             limit = 1,
-        ).chargers.firstOrNull()?.toStop()
+        ).chargers.firstOrNull()
         val textW = w - 2 * pad
-        if (stop == null) {
+        if (charger == null) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = activeTheme.textSecondaryColor
                 textAlign = Paint.Align.CENTER
                 textSize = (h * 0.08f).coerceIn(11f, 18f)
                 typeface = activeTheme.labelTypeface
             }
-            canvas.drawText(ellipsize(p, if (tile.id == GAS_STATIONS_TILE && gasLookupFailed) "Lookup failed" else "Searching...", textW), rect.exactCenterX(), rect.exactCenterY(), p)
+            canvas.drawText(ellipsize(p, "Searching...", textW), rect.exactCenterX(), rect.exactCenterY(), p)
             return
         }
 
@@ -1630,7 +1493,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             textSize = (h * 0.11f).coerceIn(13f, 26f)
             typeface = Typeface.DEFAULT_BOLD
         }
-        val words = stop.name.split(' ')
+        val words = charger.name.split(' ')
         var split = words.size
         while (split > 1 && namePaint.measureText(words.take(split).joinToString(" ")) > textW) split--
         val line1 = ellipsize(namePaint, words.take(split).joinToString(" "), textW)
@@ -1646,10 +1509,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             textSize = (h * 0.085f).coerceIn(11f, 20f)
             typeface = activeTheme.labelTypeface
         }
-        val dist = stop.distanceMiles?.let { val (d, u) = Units.convert(it, "mi", unitPrefs); String.format(Locale.US, "%.1f %s", d, u) }
+        val dist = charger.distanceMiles?.let { val (d, u) = Units.convert(it, "mi", unitPrefs); String.format(Locale.US, "%.1f %s", d, u) }
         if (dist != null) canvas.drawText(ellipsize(detailPaint, dist, textW), rect.left + pad, y + detailPaint.textSize * 1.4f, detailPaint)
 
-        // Bottom row: badge | NAV button.
+        // Bottom row: kW pill | NAV button.
         val btnH = (h * 0.22f).coerceIn(28f, 60f)
         val btnBottom = rect.bottom - h * 0.06f
         val btnTop = btnBottom - btnH
@@ -1660,20 +1523,21 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }
-        val pillRect = RectF(rect.left + pad, btnTop, rect.left + pad + half, btnBottom)
-        val navRect = RectF(pillRect.right + gap, btnTop, rect.right - pad, btnBottom)
+        val kwRect = RectF(rect.left + pad, btnTop, rect.left + pad + half, btnBottom)
+        val navRect = RectF(kwRect.right + gap, btnTop, rect.right - pad, btnBottom)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        val baseline = pillRect.centerY() - (btnText.descent() + btnText.ascent()) / 2f
-        fill.color = stop.pillColor
-        canvas.drawRoundRect(pillRect, 8f, 8f, fill)
+        val baseline = kwRect.centerY() - (btnText.descent() + btnText.ascent()) / 2f
+        fill.color = kwPillColor(charger.maxPowerKw)
+        canvas.drawRoundRect(kwRect, 8f, 8f, fill)
         btnText.color = Color.BLACK
-        btnText.textSize = minOf(btnText.textSize, btnText.textSize * pillRect.width() * 0.9f / btnText.measureText(stop.pill))
-        canvas.drawText(stop.pill, pillRect.centerX(), baseline, btnText)
+        val kwText = if (charger.maxPowerKw > 0) "${charger.maxPowerKw}kW" else "?kW"
+        btnText.textSize = minOf(btnText.textSize, btnText.textSize * kwRect.width() * 0.9f / btnText.measureText(kwText))
+        canvas.drawText(kwText, kwRect.centerX(), baseline, btnText)
         fill.color = activeTheme.textAccentColor
         canvas.drawRoundRect(navRect, 8f, 8f, fill)
         btnText.color = Color.WHITE
         canvas.drawText("NAV ➔", navRect.centerX(), baseline, btnText)
-        nearestStopNavHit = Rect(navRect.left.toInt(), navRect.top.toInt(), navRect.right.toInt(), navRect.bottom.toInt()) to stop
+        nearestChargerNavHit = Rect(navRect.left.toInt(), navRect.top.toInt(), navRect.right.toInt(), navRect.bottom.toInt()) to charger
     }
 
     private fun ellipsize(paint: Paint, text: String, maxW: Float): String {
@@ -1779,70 +1643,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
     }
 
-    /** Destination, then distance · duration, battery start → arrival (vs plan), charging. */
-    private fun completedTripLines(packet: com.parkfour.evrouteplanner.ipc.RouteTripPacket): List<String> {
-        val dest = packet.lastTripDestinationName?.ifBlank { null } ?: "Destination"
-        val dist = packet.lastTripDistanceMeters.takeUnless { it.isNaN() }?.let {
-            val (d, u) = Units.convert(it / 1000.0, "km", unitPrefs)
-            "${d.roundToInt()} $u"
-        }
-        val secs = packet.lastTripDurationSeconds
-        val duration = if (secs > 0) String.format(Locale.US, "%dh %02dm", secs / 3600, secs / 60 % 60) else null
-        fun pct(v: Float) = if (v.isNaN()) "?" else "${v.roundToInt()}%"
-        val battery = if (packet.lastTripStartSocPercent.isNaN() && packet.lastTripArrivalSocPercent.isNaN()) null else buildString {
-            append("Battery ${pct(packet.lastTripStartSocPercent)} → ${pct(packet.lastTripArrivalSocPercent)}")
-            if (!packet.lastTripPlannedArrivalSocPercent.isNaN()) append(" · plan ${pct(packet.lastTripPlannedArrivalSocPercent)}")
-        }
-        val charging = when (val n = packet.lastTripChargesCount) {
-            0 -> "No charging stops".takeUnless { isIceCar }
-            else -> "$n charge${if (n == 1) "" else "s"} · ${packet.lastTripChargingSeconds / 60}m charging"
-        }
-        return listOfNotNull(dest, listOfNotNull(dist, duration).joinToString(" · ").ifEmpty { null }, battery, charging)
-    }
-
-    /** Card line after arrival: destination, then arrival SoC vs the plan's. */
-    private fun arrivedSummary(packet: com.parkfour.evrouteplanner.ipc.RouteTripPacket): String {
-        val dest = packet.lastTripDestinationName?.ifBlank { null } ?: "Destination"
-        val arrive = packet.lastTripArrivalSocPercent.takeUnless { it.isNaN() } ?: return dest
-        val plan = packet.lastTripPlannedArrivalSocPercent
-        return "$dest · ${arrive.roundToInt()}%" + if (plan.isNaN()) "" else " (plan ${plan.roundToInt()}%)"
-    }
-
-    /** The route-planner tile/hero after the planner ended a trip on arrival. */
-    private fun drawCompletedTrip(canvas: Canvas, rect: Rect, packet: com.parkfour.evrouteplanner.ipc.RouteTripPacket, big: Boolean) {
-        val w = rect.width().toFloat()
-        val h = rect.height().toFloat()
-        val pad = w * (if (big) 0.05f else 0.07f)
-        val textW = w - 2 * pad
-        val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = activeTheme.headingColor
-            textSize = if (big) (h * 0.065f).coerceIn(14f, 26f) else (h * 0.13f).coerceAtMost(w * 0.08f)
-            typeface = activeTheme.labelTypeface
-        }
-        canvas.drawText("ARRIVED", rect.left + pad, rect.top + headingPaint.textSize * 1.4f, headingPaint)
-        var y = rect.top + headingPaint.textSize * 2f
-
-        val lines = completedTripLines(packet)
-        val destPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = activeTheme.textPrimaryColor
-            textSize = if (big) (h * 0.09f).coerceIn(18f, 34f) else (h * 0.12f).coerceIn(13f, 24f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        canvas.drawText(ellipsize(destPaint, lines.first(), textW), rect.left + pad, y + destPaint.textSize, destPaint)
-        y += destPaint.textSize * 1.35f
-
-        val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = activeTheme.textSecondaryColor
-            textSize = if (big) (h * 0.065f).coerceIn(13f, 24f) else (h * 0.09f).coerceIn(11f, 18f)
-            typeface = activeTheme.labelTypeface
-        }
-        for (line in lines.drop(1)) {
-            if (y + detailPaint.textSize > rect.bottom) break
-            canvas.drawText(ellipsize(detailPaint, line, textW), rect.left + pad, y + detailPaint.textSize, detailPaint)
-            y += detailPaint.textSize * 1.3f
-        }
-    }
-
     /** The tile's one small supporting line: next stop, else distance/energy since home. */
     private fun routeFooterText(packet: com.parkfour.evrouteplanner.ipc.RouteTripPacket): String? = when {
         packet.nextStopName.isNotBlank() -> buildString {
@@ -1852,13 +1652,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
         !packet.tripStatsDistanceKm.isNaN() && packet.tripStatsDistanceKm > 0 -> {
             val (shD, shU) = Units.convert(packet.tripStatsDistanceKm, "km", unitPrefs)
-            "Since home: ${shD.roundToInt()} $shU${kwhText(packet.tripStatsNetKwh)}"
+            "Since home: ${shD.roundToInt()} $shU · ${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh"
         }
         else -> null
     }
-
-    /** " · 12.3 kWh", or nothing when the planner has no figure (or the car no drive battery). */
-    private fun kwhText(kwh: Double): String = if (kwh.isNaN()) "" else String.format(Locale.US, " · %.1f kWh", kwh)
 
     private fun formatClockTime(epochMs: Long, units: UnitPreferences): String {
         val pattern = if (units.distance == com.evcompanion.core.units.DistanceUnit.KILOMETERS) "HH:mm" else "h:mm a"
@@ -1985,28 +1782,20 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     textSize = (h * 0.12f).coerceIn(13f, 24f)
                     typeface = Typeface.DEFAULT_BOLD
                 }
-                val distLine = "${String.format(Locale.US, "%.1f", d)} $u"
-                canvas.drawText(ellipsize(line1Paint, distLine, textW), rect.left + pad, y + line1Paint.textSize, line1Paint)
-                y += line1Paint.textSize * 1.25f
-
-                if (effU.isNotEmpty()) {
-                    val effLine = "${String.format(Locale.US, "%.1f", eff)} $effU"
-                    canvas.drawText(ellipsize(line1Paint, effLine, textW), rect.left + pad, y + line1Paint.textSize, line1Paint)
-                    y += line1Paint.textSize * 1.25f
-                }
+                val line1 = "${String.format(Locale.US, "%.1f", d)} $u" + if (effU.isNotEmpty()) " · ${String.format(Locale.US, "%.1f", eff)} $effU" else ""
+                canvas.drawText(ellipsize(line1Paint, line1, textW), rect.left + pad, y + line1Paint.textSize, line1Paint)
+                y += line1Paint.textSize * 1.3f
 
                 val line2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = activeTheme.textSecondaryColor
                     textSize = (h * 0.09f).coerceIn(11f, 18f)
                     typeface = activeTheme.labelTypeface
                 }
-                if (!packet.tripStatsNetKwh.isNaN()) {
-                    val line2 = "${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh used"
-                    canvas.drawText(ellipsize(line2Paint, line2, textW), rect.left + pad, y + line2Paint.textSize, line2Paint)
-                    y += line2Paint.textSize * 1.25f
-                }
+                val line2 = "${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh used"
+                canvas.drawText(ellipsize(line2Paint, line2, textW), rect.left + pad, y + line2Paint.textSize, line2Paint)
+                y += line2Paint.textSize * 1.25f
 
-                val line3 = if (isIceCar) "" else if (packet.tripStatsChargesCount > 0) {
+                val line3 = if (packet.tripStatsChargesCount > 0) {
                     val mins = packet.tripStatsChargingSeconds / 60
                     "${packet.tripStatsChargesCount} charges · +${packet.tripStatsChargedKwh.roundToInt()} kWh · ${mins}m"
                 } else {
@@ -2020,7 +1809,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     textSize = (h * 0.09f).coerceIn(11f, 18f)
                     typeface = activeTheme.labelTypeface
                 }
-                canvas.drawText(ellipsize(idlePaint, "Trip Companion Idle", textW), rect.exactCenterX(), rect.exactCenterY(), idlePaint)
+                canvas.drawText(ellipsize(idlePaint, "Route Planner Idle", textW), rect.exactCenterX(), rect.exactCenterY(), idlePaint)
             }
         }
     }
@@ -2141,28 +1930,22 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     textSize = (h * 0.065f).coerceIn(13f, 24f)
                     typeface = Typeface.DEFAULT_BOLD
                 }
-                val stat1 = listOfNotNull(
-                    packet.tripStatsNetKwh.takeUnless { it.isNaN() }?.let { String.format(Locale.US, "%.1f kWh used", it) },
-                    if (effU.isNotEmpty()) "${String.format(Locale.US, "%.1f", eff)} $effU" else null,
-                ).joinToString(" · ")
-                if (stat1.isNotEmpty()) {
-                    canvas.drawText(ellipsize(statPaint, stat1, contentW), inner.left + pad, y + statPaint.textSize, statPaint)
-                    y += statPaint.textSize * 1.35f
-                }
+                val stat1 = "${String.format(Locale.US, "%.1f", packet.tripStatsNetKwh)} kWh used" +
+                    if (effU.isNotEmpty()) " · ${String.format(Locale.US, "%.1f", eff)} $effU" else ""
+                canvas.drawText(ellipsize(statPaint, stat1, contentW), inner.left + pad, y + statPaint.textSize, statPaint)
+                y += statPaint.textSize * 1.35f
 
                 val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = activeTheme.textSecondaryColor
                     textSize = (h * 0.055f).coerceIn(11f, 20f)
                     typeface = activeTheme.labelTypeface
                 }
-                val chargeSummary = if (isIceCar) null else if (packet.tripStatsChargesCount > 0) {
+                val chargeSummary = if (packet.tripStatsChargesCount > 0) {
                     val mins = packet.tripStatsChargingSeconds / 60
                     "${packet.tripStatsChargesCount} charges · +${packet.tripStatsChargedKwh.roundToInt()} kWh · ${mins}m charging"
                 } else "No charging stops"
-                if (chargeSummary != null) {
-                    canvas.drawText(ellipsize(subPaint, chargeSummary, contentW), inner.left + pad, y + subPaint.textSize, subPaint)
-                    y += subPaint.textSize * 1.35f
-                }
+                canvas.drawText(ellipsize(subPaint, chargeSummary, contentW), inner.left + pad, y + subPaint.textSize, subPaint)
+                y += subPaint.textSize * 1.35f
 
                 if (packet.tripStatsDays > 1) {
                     canvas.drawText("Road trip across ${packet.tripStatsDays} days", inner.left + pad, y + subPaint.textSize, subPaint)
@@ -2174,11 +1957,11 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
                     textSize = (h * 0.07f).coerceIn(13f, 22f)
                     typeface = activeTheme.labelTypeface
                 }
-                canvas.drawText("Trip Companion Idle", inner.exactCenterX(), inner.exactCenterY() - 10f, idlePaint)
+                canvas.drawText("Route Planner Idle", inner.exactCenterX(), inner.exactCenterY() - 10f, idlePaint)
                 val subIdlePaint = Paint(idlePaint).apply {
                     textSize = (h * 0.05f).coerceIn(11f, 16f)
                 }
-                canvas.drawText("Plan a trip in Trip Companion to see live progress", inner.exactCenterX(), inner.exactCenterY() + 20f, subIdlePaint)
+                canvas.drawText("Plan a trip in EV Route Planner to see live progress", inner.exactCenterX(), inner.exactCenterY() + 20f, subIdlePaint)
             }
         }
     }
@@ -2199,22 +1982,12 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
      * physical lights themselves - a dark fixture is still a visible fixture.
      */
     private fun drawLightsIndicator(canvas: Canvas, rect: Rect, tile: TileDef) {
-        val headVal = tile.values.getOrNull(0)?.resolve(latestValues)?.value
-        val brakeVal = tile.values.getOrNull(2)?.resolve(latestValues)?.value
-        if (headVal == null && brakeVal == null) {
-            val textSize = (rect.width() * 0.20f).coerceIn(14f * surfaceDensity, 44f * surfaceDensity).coerceAtMost(rect.height() * 0.34f)
-            GaugeDrawing.drawReadout(
-                canvas, rect.exactCenterX(), rect.exactCenterY().toFloat() + rect.height() * 0.03f, textSize,
-                tile.label, "--", maxWidth = rect.width() * 0.9f, theme = activeTheme,
-            )
-            return
-        }
-        val head = (headVal ?: 0.0) > 0.0
+        val head = (tile.values.getOrNull(0)?.resolve(latestValues)?.value ?: 0.0) > 0.0
         // ponytail: high beam disabled - 0x22BC03 {e:1} turned out to be a parked/stopped flag (set
         // for the whole of a charge stop in the 2026-11-08 capture). Restore once a controlled
         // high-beam toggle capture identifies the real bit.
         val high = false
-        val brake = (brakeVal ?: 0.0) > 0.0
+        val brake = (tile.values.getOrNull(2)?.resolve(latestValues)?.value ?: 0.0) > 0.0
 
         val headingSize = (rect.height() * 0.1f).coerceAtMost(rect.width() * 0.1f)
         val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2281,8 +2054,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     }
 
     private fun handleDiagnosticsHeroClick() {
-        // The canvas hero is tappable too - no scan/clear without an adapter (F13 hides the button).
-        if (connectionState !is ObdConnectionState.Connected) return
         when (val state = dtcScanState) {
             is DtcScanState.Idle -> {
                 DebugFileLogger.i(TAG, "Diagnostics hero clicked -> startDtcScan()")
@@ -2336,39 +2107,12 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         if (value?.value == null) return "--"
         if (value.unit.equals("REGEN", ignoreCase = true)) return "REGEN"
         val num = if (decimals == 0) "${value.value.toInt()}" else String.format(Locale.US, "%.${decimals}f", value.value)
-        if (value.unit == GaugeDrawing.ON_OFF_UNIT) return GaugeDrawing.formatValue(value.value, value.unit)
         return if (showUnits && value.unit.isNotBlank()) "$num ${value.unit}" else num
     }
 
     /** Nearby chargers as this car sees them: unusable sites hidden, power capped (vehicle profile). */
     private fun chargersForThisCar(): List<EvCharger> =
         container.pollingEngine.vehicleProfile.value.chargerLimits.applyTo(nearbyChargers)
-
-    private fun EvCharger.toStop() = NearbyStop(
-        name, address, latitude, longitude, distanceMiles,
-        details = listOfNotNull((network ?: address).ifBlank { null }, plugCount.takeIf { it > 0 }?.let { "$it stalls" }),
-        pill = if (maxPowerKw > 0) "${maxPowerKw}kW" else "?kW",
-        pillColor = kwPillColor(maxPowerKw),
-    )
-
-    /** Gas stations that (as far as OpenStreetMap knows) sell what this car burns, nearest first. */
-    private fun stationsForThisCar(): List<NearbyStop> {
-        val fuel = container.pollingEngine.vehicleProfile.value.fuelType
-        return gasStations.filter { it.mayServe(fuel) }.map { station ->
-            val sure = station.surelyServes(fuel)
-            val label = if (fuel == VehicleProfile.FuelType.DIESEL) "Diesel" else "Gas"
-            NearbyStop(
-                station.name, station.address, station.latitude, station.longitude, station.distanceMiles,
-                details = listOfNotNull(
-                    station.address.ifBlank { null },
-                    station.fuels.filter { it != GasStation.Fuel.OTHER }.joinToString("/") { it.label }.ifEmpty { null },
-                ),
-                // Diesel isn't sold everywhere, so say when the map doesn't confirm it.
-                pill = if (sure || fuel == VehicleProfile.FuelType.GASOLINE) label else "$label?",
-                pillColor = if (sure) Color.rgb(60, 200, 100) else Color.rgb(180, 185, 195),
-            )
-        }
-    }
 
     private fun isSocHeroTile(tile: TileDef): Boolean {
         if (tile.id == "state_of_charge" || tile.id == "soc") return true
@@ -2379,36 +2123,30 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         }
     }
 
-    private fun handleStopListClick(x: Int, y: Int): Boolean {
-        val hit = synchronized(stopHitBoxes) { stopHitBoxes.firstOrNull { it.first.contains(x, y) } } ?: return false
-        navigateTo(hit.second)
+    private fun handleSocHeroClick(x: Int, y: Int): Boolean {
+        val hit = synchronized(socChargerHitBoxes) {
+            socChargerHitBoxes.firstOrNull { it.first.contains(x, y) }
+        } ?: return false
+
+        navigateToCharger(hit.second)
         return true
     }
 
-    /**
-     * Has the planner post its in-car alert; tapping that opens the planner's car app (trip view
-     * during a trip, "Where to?" otherwise). startCarApp can't do it: Android Auto rejects an
-     * explicit component for another app ("Explicitly starting a separate app is not supported").
-     */
-    private fun openPlannerTrip() {
-        val sent = container.routePlannerRepository.requestOpenTrip()
-        DebugFileLogger.i(TAG, "openPlannerTrip -> requestOpenTrip sent=$sent")
-    }
-
-    private fun navigateTo(stop: NearbyStop) {
-        DebugFileLogger.i(TAG, "navigateTo -> ${stop.name} at (${stop.latitude}, ${stop.longitude})")
-        val label = listOf(stop.name, stop.address).filter { it.isNotBlank() }.joinToString(", ")
-        val geoUri = Uri.parse("geo:${stop.latitude},${stop.longitude}?q=${Uri.encode(label)}")
+    private fun navigateToCharger(charger: EvCharger) {
+        DebugFileLogger.i(TAG, "navigateToCharger -> ${charger.name} at (${charger.latitude}, ${charger.longitude})")
+        val geoUri = Uri.parse("geo:${charger.latitude},${charger.longitude}?q=${Uri.encode("${charger.name}, ${charger.address}")}")
         val navIntent = Intent(CarContext.ACTION_NAVIGATE, geoUri)
         try {
             carContext.startCarApp(navIntent)
         } catch (e: Exception) {
-            DebugFileLogger.e(TAG, "navigateTo failed to start navigation: ${e.message}")
+            DebugFileLogger.e(TAG, "navigateToCharger failed to start navigation: ${e.message}")
         }
     }
 
     private fun drawSocChargersHero(canvas: Canvas, inner: Rect, tile: TileDef) {
-        synchronized(stopHitBoxes) { stopHitBoxes.clear() }
+        synchronized(socChargerHitBoxes) {
+            socChargerHitBoxes.clear()
+        }
 
         val totalH = inner.height().toFloat()
         val totalW = inner.width().toFloat()
@@ -2421,7 +2159,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         val dividerY = if (tile.id == "nearby_chargers") {
             inner.top.toFloat()
         } else {
-            val dialH = (totalH * 0.55f).toInt()
+            val dialH = (totalH * 0.36f).toInt()
             val dialRect = Rect(inner.left, inner.top, inner.right, inner.top + dialH)
             val gauge = tile.gaugeRange ?: (0.0..100.0)
             val fraction = currentSoc?.let { v -> ((v - gauge.start) / (gauge.endInclusive - gauge.start)).coerceIn(0.0, 1.0) }
@@ -2452,7 +2190,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             currentSocPercent = currentSoc,
             socThresholdPercent = socFastChargeThresholdPercent,
             minPowerKw = minFastChargePowerKw,
-            limit = if (tile.id == "nearby_chargers") 3 else 1
+            limit = 3
         )
 
         val contentTop = dividerY + 8f
@@ -2502,59 +2240,21 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         // Charger items
         val listTop = contentTop + headerH
         val availableListH = inner.bottom - listTop - 8f
-        val msg = if (filterResult.isSmartFilterActive) {
-            "No DC fast chargers (≥${minFastChargePowerKw} kW) nearby"
-        } else {
-            "Searching for nearby EV chargers..."
-        }
-        drawStopList(canvas, inner, listTop, availableListH, filterResult.chargers.map { it.toStop() }, msg)
-    }
+        val chargers = filterResult.chargers
 
-    private fun drawGasStationsHero(canvas: Canvas, inner: Rect) {
-        synchronized(stopHitBoxes) { stopHitBoxes.clear() }
-        val profile = container.pollingEngine.vehicleProfile.value
-        val stops = stationsForThisCar()
-        val fuelPct = findValue(latestValues, profile.roles.fuelLevel)?.value
-        val isLow = fuelPct != null && fuelPct <= profile.lowFuelThresholdPct
-        val totalH = inner.height().toFloat()
-        val totalW = inner.width().toFloat()
-
-        val headerH = (totalH * 0.08f).coerceIn(28f, 40f)
-        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isLow) Color.rgb(255, 179, 0) else activeTheme.headingColor
-            textSize = (headerH * 0.62f).coerceIn(14f, 24f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        val header = if (isLow) "LOW FUEL · GAS STATIONS" else "NEARBY GAS STATIONS"
-        canvas.drawText(ellipsize(headerPaint, header, totalW * 0.92f), inner.left + totalW * 0.04f, inner.top + 8f + headerH * 0.65f, headerPaint)
-
-        // OpenStreetMap's license asks for this credit wherever its data is shown.
-        val creditPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = activeTheme.textSecondaryColor
-            textSize = 12f * surfaceDensity
-            textAlign = Paint.Align.CENTER
-        }
-        val creditY = inner.bottom - 6f * surfaceDensity
-        canvas.drawText(ellipsize(creditPaint, OSM_CREDIT, totalW * 0.94f), inner.exactCenterX(), creditY, creditPaint)
-
-        val listTop = inner.top + 8f + headerH
-        val listH = creditY - creditPaint.textSize - 6f - listTop
-        val msg = if (gasLookupFailed) "Couldn't reach the gas station service - will retry" else "Searching for nearby gas stations..."
-        drawStopList(canvas, inner, listTop, listH, stops.take(3), msg)
-    }
-
-    /** Station rows with a badge and a NAV button; every row is a tap target (see [stopHitBoxes]). */
-    private fun drawStopList(canvas: Canvas, inner: Rect, listTop: Float, availableListH: Float, stops: List<NearbyStop>, emptyMessage: String) {
-        val totalH = inner.height().toFloat()
-        val totalW = inner.width().toFloat()
-        if (stops.isEmpty()) {
+        if (chargers.isEmpty()) {
             val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = activeTheme.textSecondaryColor
                 textSize = (totalH * 0.038f).coerceIn(12f, 18f)
                 typeface = activeTheme.labelTypeface
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText(ellipsize(emptyPaint, emptyMessage, totalW * 0.94f), inner.exactCenterX(), listTop + availableListH * 0.4f, emptyPaint)
+            val msg = if (filterResult.isSmartFilterActive) {
+                "No DC fast chargers (≥${minFastChargePowerKw} kW) nearby"
+            } else {
+                "Searching for nearby EV chargers..."
+            }
+            canvas.drawText(msg, inner.exactCenterX(), listTop + availableListH * 0.4f, emptyPaint)
             return
         }
 
@@ -2563,8 +2263,8 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         val rowGap = 6f
         val minRowH = 48f
         val rowsThatFit = ((availableListH + rowGap) / (minRowH + rowGap)).toInt().coerceAtLeast(1)
-        val shownStops = stops.take(rowsThatFit)
-        val rowCount = shownStops.size
+        val shownChargers = chargers.take(rowsThatFit)
+        val rowCount = shownChargers.size
         val rowH = ((availableListH - (rowCount - 1) * rowGap) / rowCount).coerceIn(minRowH, 90f)
 
         val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2588,10 +2288,10 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             typeface = activeTheme.labelTypeface
             textAlign = Paint.Align.LEFT
         }
-        val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val kwBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
         }
-        val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val kwTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             textSize = (rowH * 0.28f).coerceIn(12f, 22f)
             typeface = Typeface.DEFAULT_BOLD
@@ -2608,7 +2308,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             textAlign = Paint.Align.CENTER
         }
 
-        shownStops.forEachIndexed { index, stop ->
+        shownChargers.forEachIndexed { index, charger ->
             val rowTop = listTop + index * (rowH + rowGap)
             val rowRectF = RectF(
                 inner.left + totalW * 0.03f,
@@ -2618,12 +2318,14 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             )
             val rowRect = Rect(rowRectF.left.toInt(), rowRectF.top.toInt(), rowRectF.right.toInt(), rowRectF.bottom.toInt())
 
-            synchronized(stopHitBoxes) { stopHitBoxes.add(rowRect to stop) }
+            synchronized(socChargerHitBoxes) {
+                socChargerHitBoxes.add(rowRect to charger)
+            }
 
             canvas.drawRoundRect(rowRectF, 10f, 10f, cardBgPaint)
             canvas.drawRoundRect(rowRectF, 10f, 10f, cardBorderPaint)
 
-            // Right side: NAV button and badge
+            // Right side buttons: NAV button and kW pill
             val btnH = rowH * 0.65f
             val btnTop = rowRectF.centerY() - btnH / 2f
 
@@ -2636,29 +2338,43 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             val navBaseline = navRectF.centerY() - (navTextPaint.descent() + navTextPaint.ascent()) / 2f
             canvas.drawText("NAV ➔", navRectF.centerX(), navBaseline, navTextPaint)
 
-            // Badge: charging power or fuel
-            val pillW = maxOf(pillTextPaint.measureText("350kW"), pillTextPaint.measureText(stop.pill)) + btnH * 0.4f
-            val pillRight = navBtnLeft - 6f
-            val pillLeft = pillRight - pillW
-            val pillRectF = RectF(pillLeft, btnTop, pillRight, btnTop + btnH)
+            // kW Badge pill
+            val kwBtnW = kwTextPaint.measureText("350kW") + btnH * 0.4f
+            val kwBtnRight = navBtnLeft - 6f
+            val kwBtnLeft = kwBtnRight - kwBtnW
+            val kwRectF = RectF(kwBtnLeft, btnTop, kwBtnRight, btnTop + btnH)
 
-            pillBgPaint.color = stop.pillColor
-            canvas.drawRoundRect(pillRectF, 8f, 8f, pillBgPaint)
-            val pillBaseline = pillRectF.centerY() - (pillTextPaint.descent() + pillTextPaint.ascent()) / 2f
-            canvas.drawText(stop.pill, pillRectF.centerX(), pillBaseline, pillTextPaint)
+            kwBgPaint.color = kwPillColor(charger.maxPowerKw)
+            canvas.drawRoundRect(kwRectF, 8f, 8f, kwBgPaint)
+            val kwBaseline = kwRectF.centerY() - (kwTextPaint.descent() + kwTextPaint.ascent()) / 2f
+            canvas.drawText(if (charger.maxPowerKw > 0) "${charger.maxPowerKw}kW" else "?kW", kwRectF.centerX(), kwBaseline, kwTextPaint)
 
             // Left side texts
             val textLeft = rowRectF.left + 10f
-            val maxTextW = pillLeft - textLeft - 6f
+            val maxTextW = kwBtnLeft - textLeft - 6f
 
             // Station Name
-            val nameText = ellipsize(namePaint, stop.name, maxTextW)
+            val nameText = ellipsize(namePaint, charger.name, maxTextW)
             val nameY = rowRectF.top + rowH * 0.42f
             canvas.drawText(nameText, textLeft, nameY, namePaint)
 
-            // Details: distance, then operator/address and stalls or fuels
-            val distText = stop.distanceMiles?.let { val (d, u) = Units.convert(it, "mi", unitPrefs); String.format(Locale.US, "%.1f %s", d, u) } ?: ""
-            val detailText = ellipsize(detailPaint, (listOf(distText).filter { it.isNotBlank() } + stop.details).joinToString(" • "), maxTextW)
+            // Details: distance • address/network • stalls
+            val distText = charger.distanceMiles?.let { val (d, u) = Units.convert(it, "mi", unitPrefs); String.format(Locale.US, "%.1f %s", d, u) } ?: ""
+            val rawDetail = listOfNotNull(
+                distText.ifBlank { null },
+                (charger.network ?: charger.address).ifBlank { null },
+                charger.plugCount.takeIf { it > 0 }?.let { "$it stalls" }
+            ).joinToString(" • ")
+
+            val detailText = if (detailPaint.measureText(rawDetail) > maxTextW) {
+                var truncated = rawDetail
+                while (truncated.isNotEmpty() && detailPaint.measureText("$truncated…") > maxTextW) {
+                    truncated = truncated.dropLast(1)
+                }
+                "$truncated…"
+            } else {
+                rawDetail
+            }
             val detailY = rowRectF.top + rowH * 0.82f
             canvas.drawText(detailText, textLeft, detailY, detailPaint)
         }
@@ -2687,15 +2403,13 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
     }
 
     private fun drawDiagnosticsIdle(canvas: Canvas, inner: Rect, cx: Float, topContent: Float) {
-        val connected = connectionState is ObdConnectionState.Connected
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (connected) activeTheme.textPrimaryColor else activeTheme.textSecondaryColor
+            color = activeTheme.textPrimaryColor
             textAlign = Paint.Align.CENTER
-            textSize = (inner.height() * 0.10f).coerceIn(18f, 40f)
+            textSize = (inner.height() * 0.11f).coerceIn(20f, 44f)
             typeface = activeTheme.valueTypeface ?: Typeface.DEFAULT_BOLD
         }
-        val headline = if (connected) "READY TO SCAN" else "Connect adapter to scan"
-        canvas.drawText(ellipsize(titlePaint, headline, inner.width() * 0.9f), cx, inner.exactCenterY() - inner.height() * 0.04f, titlePaint)
+        canvas.drawText("READY TO SCAN", cx, inner.exactCenterY() - inner.height() * 0.08f, titlePaint)
 
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = activeTheme.textSecondaryColor
@@ -2703,8 +2417,30 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
             textSize = (inner.height() * 0.055f).coerceIn(12f, 22f)
             typeface = activeTheme.labelTypeface
         }
-        val subtitle = if (connected) "Queries all vehicle ECUs" else "OBD-II adapter required"
-        canvas.drawText(subtitle, cx, inner.exactCenterY() + inner.height() * 0.06f, subPaint)
+        canvas.drawText("Queries all vehicle ECUs", cx, inner.exactCenterY() - inner.height() * 0.01f, subPaint)
+
+        val btnW = inner.width() * 0.75f
+        val btnH = (inner.height() * 0.16f).coerceIn(36f, 64f)
+        val btnRect = RectF(
+            cx - btnW / 2f,
+            inner.bottom - btnH - inner.height() * 0.08f,
+            cx + btnW / 2f,
+            inner.bottom - inner.height() * 0.08f,
+        )
+        val btnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0x28, 0x6E, 0xC8)
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(btnRect, 16f, 16f, btnPaint)
+
+        val btnTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            textSize = (btnH * 0.44f).coerceIn(14f, 26f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val baseline = btnRect.centerY() - (btnTextPaint.descent() + btnTextPaint.ascent()) / 2f
+        canvas.drawText("TAP TO SCAN", cx, baseline, btnTextPaint)
     }
 
     private fun drawDiagnosticsScanning(
@@ -3015,8 +2751,7 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
 
     /** Efficiency units (mi/kWh, Wh/km, ...) drop the decimal from 10 up so narrow cells can use a bigger size. */
     private fun decimals(value: Double?, unit: String?): Int = when {
-        unit.isNullOrBlank() || unit == "%" || unit == "rpm" || unit == "min" -> 0
-        unit == "L/100km" -> 1
+        unit.isNullOrBlank() || unit == "%" -> 0
         unit.contains('/') && value != null && kotlin.math.abs(value) >= 10 -> 0
         else -> 1
     }
@@ -3032,9 +2767,6 @@ class DashboardScreen(carContext: CarContext, private val container: AppContaine
         private const val HERO_PANEL_REFRESH_MS = 1_000L
         private const val HERO_CARD_ROW_ONLY_DP = 115
         private const val HERO_CARD_WITH_ACTIONS_DP = 212
-        private const val GAS_STATIONS_TILE = "nearby_gas_stations"
-        private val STOP_TILES = setOf("nearby_chargers", GAS_STATIONS_TILE)
-        private const val OSM_CREDIT = "© OpenStreetMap contributors"
         private val SOC_PID_NAMES = listOf("State of Charge Display", "State of Charge")
         private val SPEED_PID_NAMES = listOf("Real Vehicle Speed", "001_Real Vehicle Speed", "Vehicle Speed", "000_Vehicle Speed")
         private val GEAR_P_PID_NAMES = listOf("001_Gear Position P", "Gear Position P", "GearP")

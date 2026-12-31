@@ -30,10 +30,7 @@ object LineChartDrawing {
         theme: DashboardTheme,
     ) {
         val text = (rect.height() * 0.055f).coerceIn(12f, 26f)
-        // Clear the card's rounded corner (drawCard's radius): content closer than ~0.3r to a corner
-        // lands outside the arc, which is how the title used to poke out past the border.
-        val cornerInset = minOf(rect.width(), rect.height()) * theme.cardCornerRadiusRatio * 0.3f
-        val pad = maxOf(text * 0.6f, cornerInset)
+        val pad = text * 0.6f
         val titlePaint = paint(theme.headingColor, text * 1.1f).apply { typeface = theme.labelTypeface }
         canvas.drawText(title, rect.left + pad, rect.top + pad + text, titlePaint)
 

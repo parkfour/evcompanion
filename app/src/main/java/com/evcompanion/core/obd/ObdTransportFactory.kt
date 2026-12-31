@@ -4,8 +4,6 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
-import com.evcompanion.core.adapters.AdapterKey
-import com.evcompanion.core.adapters.AdapterTransport
 import com.evcompanion.core.location.VehicleLocationProvider
 import com.evcompanion.core.sensors.SensorHub
 import java.io.File
@@ -25,8 +23,7 @@ open class ObdTransportFactory(
 ) {
 
     @SuppressLint("MissingPermission") // BLUETOOTH_CONNECT is checked before any connect() call
-    open fun create(key: String): ObdTransport {
-        val deviceAddress = AdapterKey.address(key)
+    open fun create(deviceAddress: String): ObdTransport {
         if (deviceAddress.startsWith(ReplayObdTransport.ADDRESS_PREFIX)) {
             val (path, speed) = ReplayObdTransport.parseAddress(deviceAddress)
             val transport = ReplayObdTransport.fromFile(File(path), speed)
@@ -39,24 +36,12 @@ open class ObdTransportFactory(
             return transport
         }
         val ctx = context ?: return FakeObdTransport()
-        // Android's own record wins when it is definite; it forgets BLE devices it hasn't seen lately.
-        val transport = when (deviceType(deviceAddress)) {
-            BluetoothDevice.DEVICE_TYPE_LE -> AdapterTransport.BLE
-            BluetoothDevice.DEVICE_TYPE_CLASSIC -> AdapterTransport.CLASSIC
-            else -> AdapterKey.transport(key) ?: AdapterTransport.CLASSIC
-        }
-        return when (transport) {
-            AdapterTransport.BLE -> BleObdTransport(ctx)
-            AdapterTransport.CLASSIC -> BluetoothClassicObdTransport(ctx)
+        val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        val type = runCatching { adapter?.getRemoteDevice(deviceAddress)?.type }.getOrNull()
+        return if (type == BluetoothDevice.DEVICE_TYPE_LE) {
+            BleObdTransport(ctx)
+        } else {
+            BluetoothClassicObdTransport(ctx)
         }
     }
-
-    /** How a device not saved yet is to be talked to. */
-    fun transportOf(deviceAddress: String): AdapterTransport =
-        if (deviceType(deviceAddress) == BluetoothDevice.DEVICE_TYPE_LE) AdapterTransport.BLE else AdapterTransport.CLASSIC
-
-    @SuppressLint("MissingPermission") // a missing permission throws, which reads as "unknown"
-    private fun deviceType(address: String): Int? = runCatching {
-        (context?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.getRemoteDevice(address)?.type
-    }.getOrNull()
 }

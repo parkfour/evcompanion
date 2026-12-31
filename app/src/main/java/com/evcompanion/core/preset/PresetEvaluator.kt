@@ -14,8 +14,7 @@ object PresetEvaluator {
         val result = mutableMapOf<String, Double>()
         for (row in group.rows) {
             try {
-                // Not finite = divided by a "not measured" flag: no value.
-                row.formula.evaluate(bytes = bytes).takeIf { it.isFinite() }?.let { result[row.name] = it }
+                result[row.name] = row.formula.evaluate(bytes = bytes)
             } catch (e: Exception) {
                 onError(row, e)
             }

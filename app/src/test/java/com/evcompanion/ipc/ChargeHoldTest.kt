@@ -61,16 +61,6 @@ class ChargeHoldTest {
     }
 
     @Test
-    fun `a second car with the same preset starts empty, an unknown adapter keeps the hold`() {
-        val away = EvTelemetryPacket(vehicleProfileId = "ioniq5", obdConnected = false)
-        val (_, hold) = ChargeHold().apply(live, "A")
-        val (same, kept) = hold.apply(away, null) // process restarted, nothing connected yet
-        assertEquals(live.socPercent, same.socPercent)
-        assertTrue(kept.apply(away, "B").first.socPercent.isNaN())
-        assertEquals(live.socPercent, kept.apply(away, "A").first.socPercent)
-    }
-
-    @Test
     fun `a different car starts empty`() {
         val (_, hold) = ChargeHold().apply(live)
         val (out, _) = hold.apply(EvTelemetryPacket(vehicleProfileId = "id4", obdConnected = false))

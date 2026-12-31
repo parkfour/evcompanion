@@ -35,7 +35,7 @@ class PresetSelectionScreen(carContext: CarContext, private val container: AppCo
                     .addText("${preset.rows.size} PIDs")
                     .setOnClickListener {
                         lifecycleScope.launch {
-                            container.selectPreset(preset.id)
+                            container.presetRepository.setActivePreset(preset.id)
                             screenManager.pop()
                         }
                     }

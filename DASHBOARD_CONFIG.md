@@ -1,6 +1,6 @@
 # Customizing Your Android Auto Dashboard (`config.json`)
 
-**EV Companion** allows you to fully customize what appears on your car's screen by importing a custom dashboard layout JSON file directly from the phone app (**Settings tab → Dashboard layout → Import dashboard JSON**).
+**EV Companion** allows you to fully customize what appears on your car's screen by importing a custom dashboard layout JSON file directly from the phone app (**Preset tab → Import dashboard JSON**).
 
 ---
 
@@ -18,17 +18,6 @@
 
 * **Lenient Parsing**: If there's a typo in a single tile or color rule, the app skips just that item and displays a helpful warning under the import button rather than crashing or rejecting the whole file.
 * **One-Tap Reset**: You can revert back to the factory layout anytime by tapping **"Reset to default"**.
-
----
-
-## EV and Gas Layouts
-
-EVs and combustion cars (`"powertrain": "ice"` in the [vehicle profile](VEHICLE_CONFIG.md)) have separate default layouts
-(`default.json` and `ice_default.json` in `app/src/main/assets/dashboards/`). An imported layout applies to the kind of car
-selected when you import it, and is saved with the connected adapter.
-
-Fuel values the app calculates for combustion cars: `Instant Fuel Economy`, `Trip Fuel Economy`, `Trip Distance`, `Trip Fuel Used`,
-`Engine Off Distance`, `Engine Off Share` (driven with the engine stopped; % of the trip).
 
 ---
 
@@ -55,7 +44,7 @@ works with presets that number their rows and ones that don't.
 | `backgroundColorRules` | Object | Card background color, e.g. red when a fault flag is set (see Color rules). |
 | `hero` | Object | What the tile shows when promoted to the big slot (see Hero). |
 | `detail` | String | Id of a `detailViews` entry, opened by tapping the tile once it is already the hero. |
-| `when` | String | Makes the tile conditional. `"route_planner"`: shown only while Trip Companion is linked and streaming. `"hybrid"`: shown only if the vehicle profile says `"hybrid": true`. |
+| `when` | String | Makes the tile conditional. `"route_planner"`: shown only while EV Route Planner is linked and streaming. |
 | `replaces` | String | With `when`: id of a tile on the same page this one stands in for while the condition holds (the other tile comes back when it doesn't). If that tile isn't on the page, this one just appears in its own spot. |
 | `showUnits` | Boolean | Show units next to numbers (default `true`). |
 | `extraNeedles` | Array of names | Extra PIDs to poll while this tile's page is showing, even though the tile doesn't display them. Use it when the app needs a value for logic, e.g. the Diagnostics tile polls speed and gear so clearing codes can check the car is parked. |
@@ -85,8 +74,7 @@ Example - while the planner is linked, the route tile takes Pack V/I/P's spot on
 | `series` | Array | Graph lines: `{ "pidNames": [...], "label": "...", "color": "#RRGGBB", "negate": false }`. |
 | `windowSeconds` | Number | How many seconds of history the graph shows (default `300`). History is kept in memory only. |
 
-The `nearby_gas_stations` tile works like `nearby_chargers` below, for combustion cars: the nearest gas stations with NAV buttons.
-Two more tile ids get a special hero: `nearby_chargers` shows the nearby-charger list across the
+Two tile ids get a special hero: `nearby_chargers` shows the nearby-charger list across the
 whole big slot, and `state_of_charge` shows the SoC dial above a shorter charger list.
 `motor_rpm` with three values (front RPM, rear RPM, pedal %) shows the pedal dial on the left
 and the RPM readouts on the right (rear only on a rear-drive car). As a normal tile it shows a

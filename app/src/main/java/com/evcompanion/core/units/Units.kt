@@ -17,8 +17,7 @@ enum class TemperatureUnit(val label: String) {
 enum class PressureUnit(val label: String) {
     PSI("psi"),
     BAR("bar"),
-    KPA("kPa"),
-    INHG("inHg");
+    KPA("kPa");
 }
 
 enum class EfficiencyUnit(val label: String) {
@@ -29,20 +28,11 @@ enum class EfficiencyUnit(val label: String) {
     WH_PER_KM("Wh/km");
 }
 
-/** Combustion cars; EVs use [EfficiencyUnit]. */
-enum class FuelEconomyUnit(val label: String) {
-    MPG_US("MPG (US)"),
-    MPG_UK("MPG (UK)"),
-    L_PER_100KM("L/100km"),
-    KM_PER_L("km/L");
-}
-
 data class UnitPreferences(
     val distance: DistanceUnit = DistanceUnit.MILES,
     val temperature: TemperatureUnit = TemperatureUnit.FAHRENHEIT,
     val pressure: PressureUnit = PressureUnit.PSI,
     val efficiency: EfficiencyUnit = EfficiencyUnit.MI_PER_KWH,
-    val fuelEconomy: FuelEconomyUnit = FuelEconomyUnit.MPG_US,
 ) {
     val isMetric: Boolean
         get() = distance == DistanceUnit.KILOMETERS &&
@@ -72,7 +62,6 @@ data class UnitPreferences(
             temperature = TemperatureUnit.CELSIUS,
             pressure = PressureUnit.KPA,
             efficiency = EfficiencyUnit.KWH_PER_100KM,
-            fuelEconomy = FuelEconomyUnit.L_PER_100KM,
         )
 
         fun fromSystem(system: UnitSystem): UnitPreferences = when (system) {
@@ -92,11 +81,6 @@ object Units {
     const val KM_PER_MI = 1.609344
     const val KPA_PER_PSI = 6.894757
     const val KPA_PER_BAR = 100.0
-    const val KPA_PER_INHG = 3.386389
-    private const val L_PER_GAL_US = 3.785411784
-    private const val L_PER_GAL_UK = 4.54609
-    /** Economy shown at most: coasting is infinite mpg, standing still infinite L/100km. */
-    private const val MAX_SHOWN_ECONOMY = 99.9
 
     /** (value, unit) in [prefs]; units that don't belong to any configurable category pass through unchanged. */
     fun convert(value: Double, unit: String, prefs: UnitPreferences): Pair<Double, String> {
@@ -107,16 +91,9 @@ object Units {
             // Temperature
             u in listOf("c", "f") -> convertTemperature(value, u, unit, prefs.temperature)
             // Pressure
-            u in listOf("kpa", "bar", "psi", "inhg") -> convertPressure(value, u, unit, prefs.pressure)
+            u in listOf("kpa", "bar", "psi") -> convertPressure(value, u, unit, prefs.pressure)
             // Efficiency
             u in listOf("mikwh", "kmkwh", "kwh100km", "whmi", "whkm") -> convertEfficiency(value, u, unit, prefs.efficiency)
-            // Fuel economy (US mpg inside the app) and fuel volume
-            u == "mpg" -> convertFuelEconomy(value, prefs.fuelEconomy)
-            u == "l" -> when (prefs.fuelEconomy) {
-                FuelEconomyUnit.MPG_US -> value / L_PER_GAL_US to "gal"
-                FuelEconomyUnit.MPG_UK -> value / L_PER_GAL_UK to "gal"
-                else -> value to unit
-            }
             // Anything else (e.g. V, A, kW, %, REGEN, etc.)
             else -> value to unit
         }
@@ -160,26 +137,13 @@ object Units {
         val kpa = when (normalizedUnit) {
             "psi" -> value * KPA_PER_PSI
             "bar" -> value * KPA_PER_BAR
-            "inhg" -> value * KPA_PER_INHG
             else -> value
         }
         return when (target) {
             PressureUnit.KPA -> if (normalizedUnit == "kpa") value to originalUnit else kpa to "kPa"
             PressureUnit.BAR -> if (normalizedUnit == "bar") value to originalUnit else (kpa / KPA_PER_BAR) to "bar"
             PressureUnit.PSI -> if (normalizedUnit == "psi") value to originalUnit else (kpa / KPA_PER_PSI) to "psi"
-            PressureUnit.INHG -> if (normalizedUnit == "inhg") value to originalUnit else (kpa / KPA_PER_INHG) to "inHg"
         }
-    }
-
-    private fun convertFuelEconomy(mpg: Double, target: FuelEconomyUnit): Pair<Double, String> {
-        val kmPerL = mpg * KM_PER_MI / L_PER_GAL_US
-        val (shown, unit) = when (target) {
-            FuelEconomyUnit.MPG_US -> mpg to "mpg"
-            FuelEconomyUnit.MPG_UK -> mpg * L_PER_GAL_UK / L_PER_GAL_US to "mpg UK"
-            FuelEconomyUnit.L_PER_100KM -> (if (kmPerL > 0) 100.0 / kmPerL else MAX_SHOWN_ECONOMY) to "L/100km"
-            FuelEconomyUnit.KM_PER_L -> kmPerL to "km/L"
-        }
-        return shown.coerceAtMost(MAX_SHOWN_ECONOMY) to unit
     }
 
     private fun convertEfficiency(value: Double, normalizedUnit: String, originalUnit: String, target: EfficiencyUnit): Pair<Double, String> {

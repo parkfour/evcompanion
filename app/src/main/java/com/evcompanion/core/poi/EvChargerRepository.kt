@@ -7,12 +7,10 @@ import com.evcompanion.core.location.VehicleLocationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -34,8 +32,6 @@ data class ChargerFilterResult(
 class EvChargerRepository(
     private val context: Context,
     private val locationProvider: VehicleLocationProvider,
-    /** False (a combustion car) or null (not known yet): no lookups, so no location is sent. */
-    private val isEv: Flow<Boolean?>,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 ) {
     private val tag = "EvChargerRepo"
@@ -48,7 +44,7 @@ class EvChargerRepository(
 
     init {
         scope.launch {
-            combine(locationProvider.currentLocation, isEv) { loc, ev -> loc.takeIf { ev == true } }.collectLatest { loc ->
+            locationProvider.currentLocation.collectLatest { loc ->
                 // No location yet -> empty list ("Searching..."); never show made-up stations.
                 if (loc != null) updateChargersForLocation(loc.latitude, loc.longitude)
             }
@@ -185,7 +181,7 @@ class EvChargerRepository(
                             // 0 = unknown: shown as "?kW" and excluded from the low-SoC fast filter.
                             maxPowerKw = maxPower.toInt(),
                             plugCount = plugs,
-                            network = normalizeNetworkName(st.text("ev_network")),
+                            network = st.text("ev_network"),
                             distanceMiles = calculateDistanceMiles(userLat, userLon, lat, lon),
                         ),
                     )
@@ -195,45 +191,6 @@ class EvChargerRepository(
             }
             return list.sortedBy { it.distanceMiles ?: Double.MAX_VALUE }
         }
-
-        internal fun normalizeNetworkName(raw: String?): String? {
-            val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-            if (trimmed.equals("Non-Networked", ignoreCase = true) ||
-                trimmed.contains("Unknown Operator", ignoreCase = true) ||
-                trimmed.equals("Unknown", ignoreCase = true)
-            ) {
-                return null
-            }
-            return NETWORK_DISPLAY_NAMES[trimmed.uppercase()] ?: run {
-                if (trimmed.contains('_') && trimmed == trimmed.uppercase()) {
-                    trimmed.split('_').filter { it.isNotEmpty() }.joinToString(" ") { word ->
-                        word.lowercase().replaceFirstChar { it.uppercase() }
-                    }
-                } else {
-                    trimmed
-                }
-            }
-        }
-
-        private val NETWORK_DISPLAY_NAMES = mapOf(
-            "STAY_N_CHARGE" to "Stay-N-Charge",
-            "FPLEV" to "FPL EVolution",
-            "EVGO" to "EVgo",
-            "EVGO NETWORK" to "EVgo",
-            "ELECTRIFY_AMERICA" to "Electrify America",
-            "CHARGEPOINT" to "ChargePoint",
-            "CHARGEPOINT NETWORK" to "ChargePoint",
-            "BLINK" to "Blink",
-            "BLINK NETWORK" to "Blink",
-            "SHELL_RECHARGE" to "Shell Recharge",
-            "RIVIAN_ADVENTURE" to "Rivian Adventure",
-            "RIVIAN_WAYPOINTS" to "Rivian Waypoints",
-            "BP_PULSE" to "bp pulse",
-            "RED_E" to "Red E",
-            "CIRCLE_K" to "Circle K",
-            "7CHARGE" to "7Charge",
-            "MERCEDES_BENZ" to "Mercedes-Benz",
-        )
 
         /** Open Charge Map /v3/poi response -> chargers, nearest first. Malformed entries are skipped. */
         internal fun parseOpenChargeMapJson(jsonString: String, userLat: Double, userLon: Double): List<EvCharger> {
@@ -248,7 +205,7 @@ class EvChargerRepository(
                     val lon = info.optDouble("Longitude")
                     fun JSONObject.text(key: String): String? = optString(key).takeIf { it.isNotBlank() && it != "null" }
 
-                    val operator = normalizeNetworkName(poi.optJSONObject("OperatorInfo")?.text("Title"))
+                    val operator = poi.optJSONObject("OperatorInfo")?.text("Title")
                     val connections = poi.optJSONArray("Connections")
                     var maxPower = 0.0
                     var plugs = 0

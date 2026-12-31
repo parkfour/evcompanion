@@ -31,8 +31,8 @@ android {
         applicationId = "com.parkfour.evcompanion"
         minSdk = 26
         targetSdk = 36
-        versionCode = 91
-        versionName = "1.0.0"
+        versionCode = 71
+        versionName = "0.20.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -68,8 +68,7 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
@@ -139,8 +138,6 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
-    // A real android.os.Parcel for the IPC contract test; every other test runs on the plain JVM.
-    testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
     // org.json ships in the Android platform itself (no runtime dependency needed), but the
     // stub jar used for plain JVM unit tests throws on every call - this swaps in the real

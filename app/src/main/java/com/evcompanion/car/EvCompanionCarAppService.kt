@@ -1,21 +1,15 @@
 package com.evcompanion.car
 
-import android.content.pm.ApplicationInfo
 import androidx.car.app.CarAppService
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 
 class EvCompanionCarAppService : CarAppService() {
 
-    /** Only Google's own Android Auto / Automotive OS hosts may connect; a debug build takes any host. */
-    override fun createHostValidator(): HostValidator =
-        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-            HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
-        } else {
-            HostValidator.Builder(applicationContext)
-                .addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample)
-                .build()
-        }
+    // Accepts any car-app host. Fine for this private/testing-track app (it only displays
+    // read-only vehicle data); a public release should restrict this to the real Android
+    // Auto/Automotive OS host signatures via HostValidator.Builder(...).addAllowedHosts(...).
+    override fun createHostValidator(): HostValidator = HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
 
     override fun onCreateSession(): Session = EvCompanionSession()
 }

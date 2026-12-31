@@ -33,13 +33,13 @@ object DebugFileLogger {
 
     private const val PREFS = "debug_prefs"
     private const val ENABLED_KEY = "debug_features_enabled"
-    private const val DEFAULT_ENABLED = false
-    private const val TINY_LOG_BYTES = 4096L
+    private const val DEFAULT_ENABLED = true
 
     private val _enabled = MutableStateFlow(DEFAULT_ENABLED)
     /**
-     * The "Enable debugging features" toggle. Off by default (PRIVACY.md says so too); GPS is a
-     * separate opt-in, see [gpsEnabled]. Off: logcat still gets every line, but nothing is written to the capture
+     * The "Enable debugging features" toggle. On by default while the app is in testing, so a
+     * tester's first "it doesn't work" report already carries a log (GPS stays a separate opt-in,
+     * see [gpsEnabled]). Off: logcat still gets every line, but nothing is written to the capture
      * file and the phone UI hides the share/replay actions. Persisted once flipped.
      */
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
@@ -135,15 +135,11 @@ object DebugFileLogger {
         }
     }
 
-    /**
-     * Keeps at most the last few runs' logs so a long debugging session doesn't fill up storage
-     * unbounded. Near-empty logs are counted apart: a Bluetooth wake-up (CarBluetoothReceiver)
-     * starts a run that logs next to nothing, and those mustn't push out real drives.
-     */
-    internal fun trimOldLogs(dir: File, keep: Int = 5) {
-        val logs = dir.listFiles { f -> f.name.startsWith("obd_debug_") }
-            ?.sortedByDescending { it.lastModified() } ?: return
-        val (tiny, real) = logs.partition { it.length() < TINY_LOG_BYTES }
-        (tiny.drop(keep) + real.drop(keep)).forEach { it.delete() }
+    /** Keeps at most the last few runs' logs so a long debugging session doesn't fill up storage unbounded. */
+    private fun trimOldLogs(dir: File, keep: Int = 5) {
+        dir.listFiles { f -> f.name.startsWith("obd_debug_") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.drop(keep)
+            ?.forEach { it.delete() }
     }
 }

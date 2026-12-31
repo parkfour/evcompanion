@@ -1,7 +1,6 @@
 package com.evcompanion.core.preset
 
 import com.evcompanion.core.dashboard.DashboardConfig
-import com.evcompanion.core.dashboard.TileConditions
 
 enum class TileCompatibilityStatus {
     FULLY_SUPPORTED,
@@ -59,12 +58,9 @@ object PresetCompatibilityAnalyzer {
                 upper.contains("INSTANT EFFICIENCY") ||
                 upper.contains("TRIP DISTANCE") ||
                 upper.contains("TRIP ENERGY") ||
-                upper.contains("FUEL ECONOMY") ||
-                upper.contains("TRIP FUEL") ||
-                upper.contains("ENGINE OFF") ||
                 upper.contains("DTC CODE COUNT") ||
                 upper.contains("DTC SCANNED CLEAN") ||
-                // Streamed from Trip Companion over IPC.
+                // Streamed from EV Route Planner over IPC.
                 com.evcompanion.core.route.RoutePlannerRepository.PID_NAMES.any { it.equals(name, ignoreCase = true) } ||
                 // Bluetooth sensor values ("BM6 Voltage", "Ruuvi-2 Pressure"...) - not from the preset.
                 com.evcompanion.core.sensors.SensorDrivers.all.any { upper.startsWith(it.label.uppercase()) }
@@ -96,9 +92,6 @@ object PresetCompatibilityAnalyzer {
                 }
 
                 tile.extraNeedles.forEach { referencedNames.add(it) }
-
-                // Not shown on a car that isn't a hybrid, so nothing is missing there.
-                if (tile.showWhen == TileConditions.HYBRID && missing.isNotEmpty()) return@forEach
 
                 val status = when {
                     tile.values.isEmpty() -> TileCompatibilityStatus.FULLY_SUPPORTED

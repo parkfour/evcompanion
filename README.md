@@ -1,33 +1,19 @@
 # EV Companion
 
-An Android Auto OBD-II dashboard for EV and gas vehicles. It reads live
-data over the car's OBD-II port (via a Bluetooth ELM327-style adapter) and renders a custom,
-hand-drawn dashboard on the car's own screen.
-
-- **EVs:** state of charge, trip and instant efficiency,
+An Android app that reads live data from an EV over its OBD-II port (via a
+Bluetooth ELM327-style adapter) and renders a custom, hand-drawn dashboard on
+the car's own screen through Android Auto - state of charge, trip and instant efficiency,
 pack voltage/current, cell voltages, pack/cabin/tire temperatures, 12V battery, motor RPM and
-pedal, lights, and nearby DC chargers with one-tap navigation.
-- **Gas and diesel cars:** instant and trip fuel economy, fuel level, RPM, load, throttle,
-boost/vacuum, coolant and oil temperature, fuel trims, check-engine light, trouble-code scan and
-clear, and nearby gas stations with one-tap navigation.
-- **Hybrids (not plug-in):** all of the above plus the share of the drive with the engine off, and
-hybrid battery level, voltage and current where the car reports them.
-
-Up to ten adapters can be saved, each with its own car: connecting to one switches the preset,
-vehicle profile and dashboard to that car. Pages are laid out from a JSON config rather than
-hardcoded per-screen. Imperial or metric units, chosen in the phone app, with separate choices for
-distance, temperature, pressure (psi, bar, kPa, inHg), EV efficiency (mi/kWh, km/kWh, kWh/100km,
-Wh/mi, Wh/km) and fuel economy (US MPG, UK MPG, L/100km, km/L).
+pedal, lights, nearby DC chargers with one-tap navigation, and more, laid out from a JSON config
+rather than hardcoded per-screen. Imperial or metric units, chosen in the phone app, with
+separate choices for distance, temperature, tire pressure (psi, bar, kPa) and efficiency
+(mi/kWh, km/kWh, kWh/100km, Wh/mi, Wh/km).
 
 Built and tested against a Hyundai IONIQ 5 (AWD, 77.4 kWh pack). Presets (with vehicle profiles
 and, where the layout differs, tailored dashboards) also ship for the IONIQ 6, Kia EV6/EV9,
-Genesis GV60, IONIQ 5 RWD, Kona/Niro/Soul EV 64 kWh, Kona Electric 2024 65 kWh, Ford Mustang Mach-E
-and F-150 Lightning, VW ID.4, Chevrolet Bolt EV and Equinox EV, Porsche Taycan, Polestar 2, BMW i4, and a
-`generic_ev.csv` SAE preset, but PID coverage and formulas for every bundled EV other than the IONIQ 5 AWD
-are unverified. `generic_obd2_gas.csv`, `generic_obd2_diesel.csv` and `generic_obd2_hybrid.csv` cover combustion cars with
-standard OBD-II PIDs only; no car supports all of them, and the missing ones show `--`. For
-many other cars the app can import an [OBDb](https://github.com/OBDb) signal set, which adds the car's own
-values such as tire pressures and transmission temperature (tested with a 2024 Chrysler Pacifica).
+Genesis GV60, Kona/Niro/Soul EV 64 kWh, Ford Mustang Mach-E and F-150 Lightning, VW ID.4, and a
+`generic_ev.csv` SAE preset, but PID coverage and formulas for every car other than the IONIQ 5
+are unverified.
 
 ## Screenshots
 
@@ -51,8 +37,8 @@ Phone app:
 
 | | |
 |---|---|
-| <img src="docs/screenshots/phone-preset.png" alt="Settings tab: vehicle preset, PID import, Android Auto theme, dashboard layout" width="270"> | <img src="docs/screenshots/phone-live-data.png" alt="Live data tab listing decoded values" width="270"> |
-| Settings tab (formerly Preset) | Live data tab |
+| <img src="docs/screenshots/phone-preset.png" alt="Preset tab: vehicle preset, PID import, Android Auto theme, dashboard layout" width="270"> | <img src="docs/screenshots/phone-live-data.png" alt="Live data tab listing decoded values" width="270"> |
+| Preset tab | Live data tab |
 
 ## How it works
 
@@ -61,7 +47,7 @@ Phone app:
   layout JSON with your own tile configuration. Both stay in effect across restarts
   until you pick something else (or tap "Reset to default"), so a non-IONIQ 5 owner
   can tune the app for their car. OBD capture logging, log sharing, and drive replay
-  are behind the "Enable debugging features" switch on the Settings tab (off by default).
+  are behind the "Enable debugging features" switch on the Preset tab (off by default).
 - **Polling engine** (`core.polling`) - queries the adapter for whichever PIDs the
   active preset and dashboard currently need, at three priority tiers (fast/medium/
   slow) so the active screen stays responsive without flooding the vehicle's CAN
@@ -70,70 +56,43 @@ Phone app:
   car screen's `Canvas` via `SurfaceCallback`, inside the Car App Library's
   `MapWithContentTemplate` (POI category). Android Auto shows its own card on the
   driver's side with the promoted tile's name, value and up to two buttons (Full
-  screen, Scan/Clear codes, Nearest charger or Nearest gas station); the app draws the big "hero" tile under
-  that card and the rest of the page's tiles to its right. Tap any tile to promote it (the swap resets on a page change);
-  tap the page title, or the next-page button, to change pages; Full screen opens a detail graph view.
-  While the adapter is not connected the title row says so. Theme and driver side are in the
-  menu (Display Theme, Driver Side). The app switches to the Charging page by itself
+  screen, Scan/Clear codes, Nearest charger); the app draws the big "hero" tile under
+  that card and the rest of the page's tiles to its right. Tap any tile to promote it;
+  Full screen opens a detail graph view. The app switches to the Charging page by itself
   when the car starts charging.
 - **Nearby chargers** (`core.poi`) - fetched from NREL's Alternative Fuel Stations API
   (developer.nlr.gov) around the phone's location, falling back to Open Charge Map when NREL
   fails or finds nothing (e.g. outside the US and Canada). Below the vehicle
   profile's low-SoC threshold the list keeps only DC fast chargers; rates are capped at what the
-  car accepts. NAV hands the charger to your navigation app. Not used while a combustion car is selected.
-- **Nearby gas stations** (`core.poi`) - for combustion cars, from OpenStreetMap through public
-  Overpass servers (overpass-api.de, then overpass.kumi.systems, then overpass.private.coffee).
-  Looked up again only after 2 miles, and the last answer is kept on the phone. Stations tagged as
-  not selling the car's fuel are left out; a diesel station the map doesn't confirm shows
-  `Diesel?`. OpenStreetMap has no prices. © OpenStreetMap contributors.
-- **Fuel economy** (`core.efficiency.FuelEconomyTracker`) - from the engine fuel rate (`015E`) when
-  the car reports it, otherwise from mass air flow (`0110`): 14.7:1 for gasoline; for diesel only
-  together with the commanded air-fuel ratio (`0144`). Without those it shows `--`. While the engine
-  is stopped (RPM 0) the car burns nothing, so those miles count in the average.
-- **Car check** (`core.obd.CarCheck`) - with a combustion car the app asks on connect which standard
-  PIDs it has (`0100`, `0120`...) and its fuel type (`0151`). PIDs it doesn't have are tried only
-  every 5 minutes, and the phone app suggests another generic preset if that fits better.
-- **VIN** (`core.obd.Vin`) - read on each connection and shared with Trip Companion so it knows which car
-  this is. It isn't saved, and is hidden in debug logs.
-- **Trip Companion link** - streams live data to the planner for EVs and combustion cars, and
-  shows its trip on the dashboard. See [docs/TELEMETRY_IPC.md](docs/TELEMETRY_IPC.md).
+  car accepts. NAV hands the charger to your navigation app.
 
 ## Using it
 
-1. Plug an ELM327-compatible Bluetooth adapter into the car's OBD-II port. On first launch the app explains
-   why it asks for location (nearby stations); it works without it, and asks only once.
-2. In the phone app's **Connect** tab, open **Add an adapter**: classic
-   Bluetooth adapters must be paired in Android's Bluetooth settings first (likely OBD adapters
-   are listed first; watches, audio and phones go under **Other paired devices**); BLE adapters are
-   found with a scan. Choose which car the adapter is in and, if you like, a name. It is then
-   listed under **Saved cars** with its preset and an **EV** or **ICE** badge, where you can rename
-   or forget it. With ten saved, an eleventh asks which one to replace. If a connection fails,
-   **Retry** tries the same adapter again. On launch, and by itself when Android Auto or the car's
-   Bluetooth connects, the app tries the saved adapters in turn, most recently used first. While
-   Android Auto is connected it keeps trying; tap **Disconnect** to stop it until you connect again.
+1. Plug an ELM327-compatible Bluetooth adapter into the car's OBD-II port.
+2. In the phone app's **Connect** tab, pick the adapter: classic Bluetooth adapters
+   must be paired in Android's Bluetooth settings first; BLE adapters are found with
+   **Scan for BLE devices**. The app reconnects to the last working adapter on launch, and
+   again when the car comes back on (Android Auto starts or the phone links to the car's
+   Bluetooth) if it had given up on the adapter at the end of the last drive.
    Optionally, Bluetooth sensors found by the same scan can be picked under **Sensors**:
    BM6 / ANCEL BM200 and BM2 12V battery monitors, RuuviTags and BTHome devices (Shelly BLU,
    Xiaomi thermometers on custom firmware...). Their values are named `<label> <quantity>`
    (e.g. `BM6 Voltage`, `Ruuvi Pressure`), usable in tiles and in calculated PIDs.
-3. In the **Settings** tab, choose the vehicle preset and Android Auto theme. While a car is
-   connected, preset, profile and dashboard changes are saved to that car. With only
-   one car saved, changes made while disconnected are saved to it too; with several, tap **Edit** on
-   a saved car to give it the setup chosen here. The compatibility card
+3. In the **Preset** tab, choose the vehicle preset and Android Auto theme. The compatibility card
    under the picker lists dashboard tiles the preset can't fill and extra sensors it offers;
    **Use tailored vehicle layout** (when shown) swaps in that car's bundled dashboard.
-4. Open EV Companion from the Android Auto launcher in the car. Install it from Google
-   Play: cars don't show the sideload APK (see "Sideload APK" below).
+4. Open EV Companion from the Android Auto launcher in the car. Install it from the Play track
+   or as the sideload APK; see "Android Auto category" below.
 
 ### Bring your own car
 
-Everything vehicle-specific lives in three files you can replace from the **Settings** tab.
-They persist across restarts until you choose otherwise.
+Everything vehicle-specific lives in three files you can replace from the **Preset** tab.
+Both persist across restarts until you choose otherwise.
 
 - **PID file** - a Torque Pro-style custom-PID CSV
   (`Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header`). Use
-  **Import local PID file (CSV or OBDb)**, or **Enter URL of PID file...** in the preset picker to
-  download one (512 KB max); the import becomes the active preset. It also takes an
-  [OBDb](https://github.com/OBDb) signal set (JSON); see [PID_CONFIG.md](PID_CONFIG.md). Re-importing a
+  **Import local PID file (CSV)**, or **Enter URL of PID file...** in the preset picker to
+  download one (128 KB max); the import becomes the active preset. Re-importing a
   file with the same name replaces it, and imported presets can be deleted. See
   `app/src/main/assets/presets/` for examples.
 - **Dashboard layout** - a JSON file with `pages` (each a list of `tiles`),
@@ -142,12 +101,10 @@ They persist across restarts until you choose otherwise.
   preset's `Name` column, with fallbacks (`"pidNames": ["State of Charge Display", "SOC"]`).
   Use **Import dashboard JSON**; **Reset to default** returns to the bundled layout.
   Start from `app/src/main/assets/dashboards/default.json`; the schema is defined in
-  `core/dashboard/DashboardConfig.kt`. Combustion cars start from `ice_default.json` in the same
-  folder and keep their own imported layout, separate from the EV one. Problems in an imported file are listed as
+  `core/dashboard/DashboardConfig.kt`. Problems in an imported file are listed as
   warnings under the button rather than failing the whole import.
 - **Vehicle profile** - a JSON file with the car-specific behaviour beyond the PIDs:
-  whether it is an EV or a combustion car (`"powertrain": "ice"`; without it an imported gas-car
-  CSV is treated as an EV), which PID is speed/odometer/pack current/motor speed, the pack-current sign, per-ECU
+  which PID is speed/odometer/pack current/motor speed, the pack-current sign, per-ECU
   polling limits and adapter quirks, and charging-detection thresholds. Use
   **Import vehicle profile JSON** (applies to the selected preset); **Reset to default**
   returns to the bundled one. See [VEHICLE_CONFIG.md](VEHICLE_CONFIG.md); bundled
@@ -155,11 +112,11 @@ They persist across restarts until you choose otherwise.
 
 ### Debugging features
 
-Turn on **Enable debugging features** (Settings tab) to:
+Turn on **Enable debugging features** (Preset tab) to:
 
 - write every adapter command/response to a capture log (`obd_debug_*.txt`, last 5 kept),
 - share the current log via the Android share sheet, and
-- replay a captured (or imported) log in place of a live adapter (Settings tab, under the debug switch),
+- replay a captured (or imported) log in place of a live adapter from the Connect tab,
   which runs the whole app, including Android Auto, without a car. With **Add GPS data** on
   (off by default) captures also record GPS fixes (`LOC:` lines, so a shared log contains your
   route); replay moves the app's own location (nearby chargers) along them. Logs without `LOC:` lines keep the phone's real location.
@@ -224,7 +181,7 @@ same key, or testers can't install an update over their current copy, so back th
 **The sideload APK does not appear in a car.** Android Auto on the phone rejects every app not
 installed from Play (`CAR.VALIDATOR: Package DENIED` in logcat), whatever its category, even
 with "Unknown sources" on. The APK is for the phone app and the Desktop Head Unit; in a car,
-install from Google Play.
+install from the Play testing track.
 
 ### Testing Android Auto without a car
 
@@ -237,7 +194,7 @@ screen on your computer, using the phone's own Android Auto:
 2. `adb forward tcp:5277 tcp:5277`, then run `desktop-head-unit` from the SDK's
    `extras/google/auto` folder. `-c config/default_wide.ini` approximates a wide car screen.
 3. To see live values without a car, use a recorded drive: turn on debugging features and pick
-   **Replay a captured drive** on the Settings tab.
+   **Replay a captured drive** on the Connect tab.
 
 On Linux the DHU needs `libc++.so.1`; if it isn't installed, the Android NDK has one
 (`ndk/<version>/toolchains/llvm/prebuilt/linux-x86_64/lib`), passed via `LD_LIBRARY_PATH`.
@@ -260,7 +217,7 @@ although it does no turn-by-turn routing. That had three problems:
   builds appeared. Google's Desktop Head Unit did show sideloaded builds, so it is not a reliable
   stand-in for a car on this point.
 
-Since 0.13.0 the app declares **POI** (point of interest; it lists nearby EV chargers or gas stations and hands
+Since 0.13.0 the app declares **POI** (point of interest; it lists nearby EV chargers and hands
 them to your navigation app) and draws through `MapWithContentTemplate` (Car App API level 7+,
 so older Android Auto hosts can't run it). The trade-offs:
 
@@ -293,39 +250,22 @@ so older Android Auto hosts can't run it). The trade-offs:
   pushing a second map-template screen - all views render in place on one
   screen - but this is a workaround for an observed host behavior, not a
   guaranteed-universal one.
-- **Multi-vehicle support is basic.** Presets other than the IONIQ 5 are unverified, and
-  cars without one need a user-imported PID CSV, dashboard JSON and vehicle profile.
-- **Clearing codes can be refused.** Many gas cars only allow it with the ignition on and the
-  engine off, and some (recent Chrysler/Stellantis among them) block it behind a security gateway.
+- **Multi-vehicle support is basic.** Only two bundled presets exist; other cars
+  need a user-imported PID CSV, dashboard JSON and vehicle profile.
 - **Requires an ELM327-compatible Bluetooth OBD-II adapter** (classic or BLE).
   BLE support covers the common GATT layouts (Vgate iCar Pro, FFF0/FFE0 clones);
   others fall back to a generic characteristic scan, which usually but not always works.
 
 ## Status
 
-Google Play has version 0.20.1 (`com.parkfour.evcompanion`); the code here is 1.0.0, not published there. Developed and tested in an
-IONIQ 5 AWD, with the gas-car side checked in a 2024 Chrysler Pacifica; presets for other cars may not have been tested in one yet. Also built as a sideload
-APK for the phone and the Desktop Head Unit (real cars only show the Play build).
+Version 0.17.0. Actively developed for one vehicle and a small group of testers on Google Play
+closed (alpha) testing (`com.parkfour.evcompanion`). Also built as a sideload APK for the
+phone and the Desktop Head Unit. Not yet submitted to Google Play for public distribution.
 
 ## Privacy
 
 No accounts, ads or analytics; vehicle data stays on the phone. See [PRIVACY.md](PRIVACY.md)
 (published at https://parkfour.com/apps/evcompanion/privacy.html).
-
-## Vehicle data sources
-
-The Kona Electric 2nd gen, Mach-E, F-150 Lightning, Bolt, Equinox EV, Taycan, Polestar 2 and i4
-presets (`app/src/main/assets/presets/` and `vehicles/`) are built from [OBDb](https://github.com/OBDb)
-signal sets with `tools/build_obdb_presets.sh`. Some rows in the
-IONIQ 5/6, EV6, EV9 and GV60 presets come from OBDb too (marked in the CSV files).
-
-Vehicle signal definitions adapted from the OBDb (https://github.com/OBDb), by OBDb contributors,
-licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). That data stays under
-CC BY-SA 4.0, not the license below; you may read, reuse and share it on those terms.
-
-The other Hyundai/Kia/VW presets
-draw on [OVMS3](https://github.com/openvehicles/Open-Vehicle-Monitoring-System-3) and
-[JejuSoul's HKMC PIDs](https://github.com/JejuSoul/OBD-PIDs-for-HKMC-EVs).
 
 ## License
 
