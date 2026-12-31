@@ -1,6 +1,6 @@
 # Customizing Your Android Auto Dashboard (`config.json`)
 
-**Car Companion** allows you to fully customize what appears on your car's screen by importing a custom dashboard layout JSON file directly from the phone app (**Settings tab → Dashboard layout → Import dashboard JSON**).
+**EV Companion** allows you to fully customize what appears on your car's screen by importing a custom dashboard layout JSON file directly from the phone app (**Settings tab → Dashboard layout → Import dashboard JSON**).
 
 ---
 

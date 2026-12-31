@@ -1,11 +1,10 @@
-# Car Companion Privacy Policy
+# EV Companion Privacy Policy
 
-Effective date: December 28, 2026
+Effective date: December 31, 2026
 
 The published copy of this policy is at https://parkfour.com/apps/evcompanion/privacy.html.
 
-Car Companion ("the app") is developed by Park Four, LLC ("we", "us"). It was
-previously named EV Companion. This policy explains
+EV Companion ("the app") is developed by Park Four, LLC ("we", "us"). This policy explains
 what information the app handles, where it goes, and the choices you have.
 
 **The short version:** the app has no accounts, no ads, no analytics and no server of its own.
@@ -78,7 +77,7 @@ problems and improve the app, and will delete them on request.
 
 ### Other Park Four apps on your phone
 If you also install Trip Companion (another Park Four app, previously named EV Route Planner), the two apps can exchange data
-directly on your phone: Car Companion shares live vehicle data with it, and shows your planned
+directly on your phone: EV Companion shares live vehicle data with it, and shows your planned
 trip (destination, distance, arrival time and expected battery level) from it. For a gas or diesel
 car the live data includes fuel level, fuel use and engine temperatures. It also includes the VIN, so
 that Trip Companion knows which of your cars is connected; that app saves only a one-way
@@ -97,14 +96,14 @@ imported files and debug logs to your Google account.
 - We don't require an account or collect your name, email address or contact list.
 
 ## How to delete your data
-Car Companion has no accounts, and what the app stores is on your device, plus any copy Android
+EV Companion has no accounts, and what the app stores is on your device, plus any copy Android
 backup made in your Google account.
 
-1. **Data on your phone:** go to Android Settings > Apps > Car Companion > Storage >
+1. **Data on your phone:** go to Android Settings > Apps > EV Companion > Storage >
    Clear storage, or uninstall the app. This removes all vehicle data, debug logs and settings
    from the phone. You can delete a backup copy in your Google account's backup settings.
 2. **Feedback or debug logs you emailed to us:** email apps@parkfour.com with the subject
-   "Delete my Car Companion data" from the address you sent them from. We will delete those
+   "Delete my EV Companion data" from the address you sent them from. We will delete those
    emails and their attachments within 30 days and confirm by reply.
 
 We keep no other data about you.

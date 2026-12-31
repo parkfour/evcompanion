@@ -1,6 +1,6 @@
 # Telemetry IPC (for companion apps)
 
-Car Companion streams live car telemetry to other apps on the same phone over an AIDL bound
+EV Companion streams live car telemetry to other apps on the same phone over an AIDL bound
 service, `com.evcompanion.ipc.EvTelemetryBroadcastService`. Built for a route/charging planner
 that needs SOC or fuel level, efficiency, temperatures and charging state. EVs and gas/diesel cars
 use the same service and packet; `powertrain` says which one is selected.
@@ -36,15 +36,15 @@ trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = af
   fields plus the shared ones (`vehicleProfileId`, `obdConnected`, `vehicleSpeedKph`, `odometerKm`,
   `ambientTempCelsius`, `cabinTempCelsius`, `cabinHumidityPercent`, `sensorValues`). Every battery
   and charging field is NaN / false / `CHARGE_PORT_UNKNOWN`.
-- The callback is `oneway`, so a slow subscriber never blocks Car Companion. It arrives on a
+- The callback is `oneway`, so a slow subscriber never blocks EV Companion. It arrives on a
   binder thread; post to main before touching UI.
 - Streaming runs only while at least one callback is registered. Meanwhile the service asks the
   polling engine for the PIDs it needs every 2 s (medium tier), so the packet fills in even when
   no dashboard page shows them. With no subscribers it does nothing.
-- `requestOpenDashboard()` (oneway, appended in 0.22.0): posts a "Back to Car Companion" heads-up
-  on the car screen; tapping it opens Car Companion's car app. For a "back to the dashboard"
+- `requestOpenDashboard()` (oneway, appended in 0.22.0): posts a "Back to EV Companion" heads-up
+  on the car screen; tapping it opens EV Companion's car app. For a "back to the dashboard"
   button in another car app - Android Auto won't let one car app start another. Older
-  versions ignore the call; nothing shows if Car Companion's notifications are off.
+  versions ignore the call; nothing shows if EV Companion's notifications are off.
 
 ## Packet fields and their gotchas
 
@@ -65,11 +65,11 @@ trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = af
 | `cabinTempCelsius` | `Indoor Temperature` (climate module) |
 | `cabinHumidityPercent` | `Indoor Relative Humidity` (climate module) |
 
-### Version 2 fields (Car Companion 0.18+, check `packetVersion >= 2`)
+### Version 2 fields (EV Companion 0.18+, check `packetVersion >= 2`)
 
 | Field | Source / meaning |
 |---|---|
-| `packetVersion` | `CURRENT_VERSION` (3 since 0.99, 4 after 1.0.0 (83), 5 after 1.0.0 (87)). Reads as 0 from an older Car Companion |
+| `packetVersion` | `CURRENT_VERSION` (3 since 0.99, 4 after 1.0.0 (83), 5 after 1.0.0 (87)). Reads as 0 from an older EV Companion |
 | `vehicleSpeedKph` | Car speed PID (role `speed`), converted to km/h from mph when the PID is in mph |
 | `odometerKm` | Car odometer (role `odometer`), converted to km - diff two packets for distance |
 | `packMaxTempCelsius` | Hottest HV module (`Battery Max Temperature`) - high = DC charging will throttle |
@@ -79,29 +79,29 @@ trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = af
 | `maxChargePowerKw` | BMS limit on power into the pack now (`Available Charge Power`): the charge-curve ceiling at this SOC/temperature; also caps regen |
 | `chargePort` | `CHARGE_PORT_UNKNOWN` (-1: preset has no plug PIDs - Ford, VW, generic), `NONE` (0), `AC` (1), `DC` (2). From `Normal`/`Rapid Charge Port` |
 | `cabinHeaterPowerKw` | PTC cabin heater draw (`PTC Cabin Heater Power`) - only the ID.4 preset has it so far |
-| `sensorValues` / `sensorUnits` | Bluetooth sensors the user added in Car Companion, keyed by value name (`BM6 Voltage`, `Ruuvi Pressure`, `BTHome Temperature`...), units alongside. Empty if none |
+| `sensorValues` / `sensorUnits` | Bluetooth sensors the user added in EV Companion, keyed by value name (`BM6 Voltage`, `Ruuvi Pressure`, `BTHome Temperature`...), units alongside. Empty if none |
 
-### Version 3 fields (Car Companion 0.99+, check `packetVersion >= 3`)
+### Version 3 fields (EV Companion 0.99+, check `packetVersion >= 3`)
 
 | Field | Meaning |
 |---|---|
 | `requestedChargeCurrentA` | Current the BMS is asking the charger for, A (`Requested Charge Current`). NaN if the preset doesn't read it |
 | `requestedChargePowerKw` | That current x pack voltage, kW (`Requested Charge Power`) - rises at constant current as the pack voltage climbs. Compare with `inputPowerKw` (what actually flows) |
 
-### Version 4 fields (after Car Companion 1.0.0 (83), check `packetVersion >= 4`)
+### Version 4 fields (after EV Companion 1.0.0 (83), check `packetVersion >= 4`)
 
 | Field | Meaning |
 |---|---|
-| `powertrain` | `POWERTRAIN_EV` or `POWERTRAIN_ICE`. **Read `powertrainOrDefault`**: the field itself is null in a packet from an older Car Companion |
+| `powertrain` | `POWERTRAIN_EV` or `POWERTRAIN_ICE`. **Read `powertrainOrDefault`**: the field itself is null in a packet from an older EV Companion |
 | `fuelType` | `FUEL_GASOLINE` or `FUEL_DIESEL`; only meaningful for `ice`. **Read `fuelTypeOrDefault`**, as above |
 | `fuelLevelPercent` | Tank level 0-100 (`01 2F`) |
 | `fuelRateLitersPerHour` | Fuel burn: the car's own figure (`01 5E`), else from mass air flow (`01 10`). A diesel's air flow also needs its air-fuel ratio (`01 44`), otherwise NaN |
 | `currentFuelEconomyLPer100Km` | Instant consumption smoothed over about 5 s; **NaN below 5 km/h**, 0 while coasting on fuel cut-off or, in a hybrid, with the engine off |
 | `tripFuelEconomyLPer100Km` | Average since connect or since a Trip Companion trip started |
-| `cumulativeFuelUsedLiters` | Liters burned while Car Companion was reading this car, idling included. Only grows: trips, reconnects and app restarts don't reset it. Saved per adapter, so compare packets of the same car only. NaN until any burn is measured |
+| `cumulativeFuelUsedLiters` | Liters burned while EV Companion was reading this car, idling included. Only grows: trips, reconnects and app restarts don't reset it. Saved per adapter, so compare packets of the same car only. NaN until any burn is measured |
 | `coolantTempCelsius` / `oilTempCelsius` / `transTempCelsius` | `01 05` / `01 5C` / role `transTemp` (no standard PID, so NaN with the generic presets) |
 
-### Version 5 field (after Car Companion 1.0.0 (87), check `packetVersion >= 5`)
+### Version 5 field (after EV Companion 1.0.0 (87), check `packetVersion >= 5`)
 
 | Field | Meaning |
 |---|---|
@@ -110,7 +110,7 @@ trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = af
 - **Hybrids that don't plug in** are `"ice"` like any gas car. Their battery level is not sent: it
   isn't range anybody can plan with.
 - **`cumulativeFuelUsedLiters` is counted by the app, not the car**, so unlike the battery counters
-  it misses fuel burned while Car Companion wasn't connected.
+  it misses fuel burned while EV Companion wasn't connected.
 - **New `String` fields must be nullable** (`String?`). A parcel from an older sender ends early and
   `readString()` then returns null, which a non-null `String` answers with an exception.
 - **Held charge values (EV only):** `socPercent`, `remainingEnergyKwh`, `stateOfHealthPercent`, the two
@@ -133,13 +133,13 @@ trusting any field from the version-2 to -5 blocks (4 = after 1.0.0 (83), 5 = af
 ## Security and signing (open issue)
 
 The service requires the signature-level permission `<applicationId>.permission.READ_EV_TELEMETRY`,
-so the subscriber must be signed with the **same key** as the Car Companion build it binds to.
+so the subscriber must be signed with the **same key** as the EV Companion build it binds to.
 
-- Debug builds: debug Car Companion (`com.parkfour.evcompanion.debug`) with a debug subscriber
+- Debug builds: debug EV Companion (`com.parkfour.evcompanion.debug`) with a debug subscriber
   signed by the same debug keystore.
 - **Play builds: Play app signing gives every app its own key by default, so a Play-installed
   planner will NOT pass the check.** Fix before shipping, either by:
-  1. sharing Car Companion's app signing key when the planner's Play app is set up, or
+  1. sharing EV Companion's app signing key when the planner's Play app is set up, or
   2. (preferred) switching the permission to `signature|knownSigner` with
      `android:knownCerts` listing the planner's Play signing-key and debug-key SHA-256 digests
      (Android 12+).
@@ -181,7 +181,7 @@ class EvTelemetryClient(private val context: Context, private val onPacket: (EvT
         override fun onBindingDied(name: ComponentName) { disconnect(); connect() }
     }
 
-    /** False = Car Companion missing, signature mismatch, or <queries> missing. */
+    /** False = EV Companion missing, signature mismatch, or <queries> missing. */
     fun connect(): Boolean = context.bindService(
         Intent("$EV_PKG.action.BIND_EV_TELEMETRY").setPackage(EV_PKG), connection, Context.BIND_AUTO_CREATE,
     )
@@ -196,13 +196,13 @@ class EvTelemetryClient(private val context: Context, private val onPacket: (EvT
 
 ## Staying alive during a drive
 
-- **Car Companion** runs `ObdPollingService`, a `connectedDevice` foreground service, while
+- **EV Companion** runs `ObdPollingService`, a `connectedDevice` foreground service, while
   connected to the adapter. Android 12+ blocks starting a foreground service from the background,
-  so a bind alone can't start the OBD connection. **Car Companion must be opened and connected
+  so a bind alone can't start the OBD connection. **EV Companion must be opened and connected
   first** (car screen or phone); it auto-reconnects to the last adapter when opened.
 - **The planner** should run its own foreground service (type `location`, started while the
   planner is visible) and **bind from that service, not from an Activity or car Screen**. A bound
-  app gets at least its client's importance, so this also helps keep Car Companion alive.
+  app gets at least its client's importance, so this also helps keep EV Companion alive.
 - On aggressive OEMs (Samsung, Xiaomi, ...) send users to the "unrestricted battery" setting
   (`Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`; see dontkillmyapp.com). Pixels are
   fine with foreground services alone.
@@ -221,9 +221,9 @@ The packet already carries what's needed to measure "how much charge was added i
   charger's bill, especially on AC.
 - The counter has 0.1 kWh resolution: fine per session, too coarse per 3 s sample. Use
   `inputPowerKw` for the momentary rate.
-- **Limitation:** the planner only learns from sessions where it was bound and Car Companion was
-  polling. Car Companion does not store charge sessions.
-- **If missed sessions become a problem:** add session recording to Car Companion (start/end time,
+- **Limitation:** the planner only learns from sessions where it was bound and EV Companion was
+  polling. EV Companion does not store charge sessions.
+- **If missed sessions become a problem:** add session recording to EV Companion (start/end time,
   kWh added, SOC before/after, peak kW, pack temperature) and expose it with a new method
   appended to `IEvTelemetryService`, e.g. `List<ChargeSession> getChargeSessions(long sinceMs)`,
   plus a new parcelable. That's backward compatible. Deferred until it's needed in practice.

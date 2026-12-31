@@ -117,7 +117,7 @@ internal class OverpassClient(private val post: (url: String, query: String) -> 
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                setRequestProperty("User-Agent", "CarCompanion/${BuildConfig.VERSION_NAME} (Android Auto)")
+                setRequestProperty("User-Agent", "EVCompanion/${BuildConfig.VERSION_NAME} (Android Auto)")
             }
             try {
                 conn.outputStream.use { it.write("data=${URLEncoder.encode(query, "UTF-8")}".toByteArray()) }

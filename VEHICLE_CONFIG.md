@@ -1,6 +1,6 @@
 # Vehicle Profiles (`vehicle.json`)
 
-Car Companion uses three configuration files, each with one job:
+EV Companion uses three configuration files, each with one job:
 
 | File | What it describes | How-to |
 |---|---|---|

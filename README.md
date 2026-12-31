@@ -1,4 +1,4 @@
-# Car Companion
+# EV Companion
 
 An Android Auto OBD-II dashboard for EV and gas vehicles. It reads live
 data over the car's OBD-II port (via a Bluetooth ELM327-style adapter) and renders a custom,
@@ -121,7 +121,7 @@ Phone app:
    a saved car to give it the setup chosen here. The compatibility card
    under the picker lists dashboard tiles the preset can't fill and extra sensors it offers;
    **Use tailored vehicle layout** (when shown) swaps in that car's bundled dashboard.
-4. Open Car Companion from the Android Auto launcher in the car. Install it from Google
+4. Open EV Companion from the Android Auto launcher in the car. Install it from Google
    Play: cars don't show the sideload APK (see "Sideload APK" below).
 
 ### Bring your own car
@@ -198,13 +198,13 @@ list disabled.
 **Application ID.** Release builds use `com.parkfour.evcompanion`. (0.13.0 to 0.13.6 were
 tested under a separate Play app, `com.parkfour.evcompanion.xyzzy`; 0.14.0 brought them back to
 the original app, so that stand-in can be uninstalled.) Debug builds add
-`.debug` (name "Car Companion (Debug)"), so they install beside the Play version instead of
+`.debug` (name "EV Companion (Debug)"), so they install beside the Play version instead of
 replacing it (the two are signed with different keys, so one can't update the other).
 
 ### Sideload APK
 
 `./gradlew :app:assembleSideload` builds a release APK for direct download, installed as its own
-app (release ID + `.sideload`, "Car Companion (Sideload)") beside the Play and debug
+app (release ID + `.sideload`, "EV Companion (Sideload)") beside the Play and debug
 builds. It is signed with a dedicated sideload key, never the Play upload key, read from the
 environment: `SIDELOAD_KEYSTORE_FILE`, `SIDELOAD_KEY_ALIAS`, `SIDELOAD_STORE_PASSWORD` and
 `SIDELOAD_KEY_PASSWORD` (without them it falls back to the debug key).
@@ -303,7 +303,7 @@ so older Android Auto hosts can't run it). The trade-offs:
 
 ## Status
 
-Version 1.0.0, distributed on Google Play (`com.parkfour.evcompanion`). Developed and tested in an
+Google Play has version 0.20.1 (`com.parkfour.evcompanion`); the code here is 1.0.0, not published there. Developed and tested in an
 IONIQ 5 AWD, with the gas-car side checked in a 2024 Chrysler Pacifica; presets for other cars may not have been tested in one yet. Also built as a sideload
 APK for the phone and the Desktop Head Unit (real cars only show the Play build).
 

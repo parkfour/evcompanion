@@ -132,7 +132,7 @@ class PresetRepository(private val context: Context) {
                 readTimeout = 15_000
                 requestMethod = "GET"
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "CarCompanion-Android")
+                setRequestProperty("User-Agent", "EVCompanion-Android")
             }
             val responseCode = connection.responseCode
             if (responseCode !in 200..299) {

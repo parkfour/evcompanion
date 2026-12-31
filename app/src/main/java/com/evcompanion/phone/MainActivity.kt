@@ -110,7 +110,7 @@ private fun LocationNote(onAnswer: (allowed: Boolean) -> Unit) {
         title = { Text("Show stations near you?") },
         text = {
             Text(
-                "Car Companion uses your location to list nearby EV chargers or gas stations on the car screen. " +
+                "EV Companion uses your location to list nearby EV chargers or gas stations on the car screen. " +
                     "It sends your position to public station directories, not to us." +
                     (if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) " This version of Android also needs it to find Bluetooth LE adapters." else "") +
                     "\n\nEverything else works without it. You can change this later in Android's settings.",

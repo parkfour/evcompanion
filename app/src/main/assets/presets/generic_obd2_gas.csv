@@ -1,5 +1,5 @@
 Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
-~Generic gas car preset - Car Companion
+~Generic gas car preset - EV Companion
 ~Standard SAE J1979 mode 01 PIDs only, so it works on any OBD-II car. No car supports all of them:
 ~the ones yours doesn't answer show -- and are asked for less and less often.
 ~Fuel economy uses Engine Fuel Rate (015E) where the car has it, else Mass Air Flow (0110) at 14.7:1.

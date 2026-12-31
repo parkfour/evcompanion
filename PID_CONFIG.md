@@ -1,6 +1,6 @@
 # Custom Vehicle PID Files (`*.csv`)
 
-**Car Companion** supports standard Torque Pro-compatible custom PID CSV files, allowing you to bring telemetry definitions for any electric, gas or diesel vehicle.
+**EV Companion** supports standard Torque Pro-compatible custom PID CSV files, allowing you to bring telemetry definitions for any electric, gas or diesel vehicle.
 
 You can import PID files directly from the phone app (**Settings tab → Import local PID file (CSV or OBDb)**).
 
@@ -62,7 +62,7 @@ Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
 
 ## Formula Syntax & Functions
 
-Car Companion supports standard Torque equation syntax:
+EV Companion supports standard Torque equation syntax:
 
 ### Raw Byte Access
 * **`a`, `b`, `c`, ... `z`, `aa`, `ab`, ...**: bytes of the response payload by position: `a` is

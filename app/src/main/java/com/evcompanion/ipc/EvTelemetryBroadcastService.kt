@@ -87,7 +87,7 @@ class EvTelemetryBroadcastService : Service() {
     }
 
     /**
-     * The planner's "Car Companion" button: a heads-up on the car screen whose tap opens our car
+     * The planner's "EV Companion" button: a heads-up on the car screen whose tap opens our car
      * app (a car app may open itself from a CarPendingIntent, not another app). Thread-safe.
      */
     private fun postOpenDashboardAlert() {
@@ -104,7 +104,7 @@ class EvTelemetryBroadcastService : Service() {
             Intent(Intent.ACTION_VIEW).setComponent(ComponentName(this, EvCompanionCarAppService::class.java)),
             PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val title = "Back to Car Companion"
+        val title = "Back to EV Companion"
         val text = "Tap for the dashboard."
         val car = CarAppExtender.Builder()
             .setContentTitle(title)

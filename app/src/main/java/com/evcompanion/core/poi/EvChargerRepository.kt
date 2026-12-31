@@ -136,7 +136,7 @@ class EvChargerRepository(
             readTimeout = 15000
             requestMethod = "GET"
             setRequestProperty("X-Api-Key", apiKey)
-            setRequestProperty("User-Agent", "CarCompanion/${BuildConfig.VERSION_NAME} (Android Auto)")
+            setRequestProperty("User-Agent", "EVCompanion/${BuildConfig.VERSION_NAME} (Android Auto)")
         }
         try {
             if (conn.responseCode != 200) throw java.io.IOException("HTTP ${conn.responseCode}")

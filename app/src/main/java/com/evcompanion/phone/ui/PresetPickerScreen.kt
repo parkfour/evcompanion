@@ -696,7 +696,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
                     )
                 } else Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "When State of Charge is shown in the big slot on Android Auto, Car Companion displays nearby charging stations. When battery SoC falls below the threshold, it automatically filters to high-power DC fast chargers. Tapping a station opens it in your navigation app (Google Maps or Waze). Charger data comes from the Alternative Fuel Stations API (NLR) and Open Charge Map; your location is sent to those services to find nearby stations.",
+                        "When State of Charge is shown in the big slot on Android Auto, EV Companion displays nearby charging stations. When battery SoC falls below the threshold, it automatically filters to high-power DC fast chargers. Tapping a station opens it in your navigation app (Google Maps or Waze). Charger data comes from the Alternative Fuel Stations API (NLR) and Open Charge Map; your location is sent to those services to find nearby stations.",
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     )
                     ListItem(
@@ -840,7 +840,7 @@ fun PresetPickerScreen(viewModel: MainViewModel) {
             }
             item {
                 Text(
-                    "Car Companion v${com.evcompanion.BuildConfig.VERSION_NAME} (${com.evcompanion.BuildConfig.VERSION_CODE})",
+                    "EV Companion v${com.evcompanion.BuildConfig.VERSION_NAME} (${com.evcompanion.BuildConfig.VERSION_CODE})",
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier

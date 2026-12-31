@@ -82,7 +82,7 @@ data class EvTelemetryPacket(
      */
     val requestedChargePowerKw: Float = Float.NaN,
 
-    // ---- Version 4 (Car Companion after 1.0.0 (83)). Appended - treat as missing unless packetVersion >= 4. ----
+    // ---- Version 4 (EV Companion after 1.0.0 (83)). Appended - treat as missing unless packetVersion >= 4. ----
 
     /**
      * [POWERTRAIN_EV] or [POWERTRAIN_ICE]; read it through [powertrainOrDefault]. Nullable because
@@ -100,7 +100,7 @@ data class EvTelemetryPacket(
     val currentFuelEconomyLPer100Km: Float = Float.NaN,
     val tripFuelEconomyLPer100Km: Float = Float.NaN,
     /**
-     * Fuel burned while Car Companion was reading this car (idling included) - diff two packets for
+     * Fuel burned while EV Companion was reading this car (idling included) - diff two packets for
      * a segment's fuel. Only ever grows, across trips and app restarts; NaN until any is measured.
      */
     val cumulativeFuelUsedLiters: Double = Double.NaN,
@@ -108,7 +108,7 @@ data class EvTelemetryPacket(
     val oilTempCelsius: Float = Float.NaN,
     val transTempCelsius: Float = Float.NaN,
 
-    // ---- Version 5 (Car Companion after 1.0.0 (87)). Appended - treat as missing unless packetVersion >= 5. ----
+    // ---- Version 5 (EV Companion after 1.0.0 (87)). Appended - treat as missing unless packetVersion >= 5. ----
 
     /**
      * The connected car's identification number: which car this is, whatever either app calls it.

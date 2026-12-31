@@ -1,8 +1,8 @@
-# Trip Companion IPC (Trip Companion -> Car Companion)
+# Trip Companion IPC (Trip Companion -> EV Companion)
 
-Trip Companion (`com.parkfour.evrouteplanner`) streams live trip navigation, calculated efficiency, projected arrival State of Charge (SoC), upcoming charger occupancy, reroute recommendations, and road-trip statistics back to Car Companion over an AIDL bound service: `com.parkfour.evrouteplanner.ipc.RouteTripBroadcastService`.
+Trip Companion (`com.parkfour.evrouteplanner`) streams live trip navigation, calculated efficiency, projected arrival State of Charge (SoC), upcoming charger occupancy, reroute recommendations, and road-trip statistics back to EV Companion over an AIDL bound service: `com.parkfour.evrouteplanner.ipc.RouteTripBroadcastService`.
 
-This reverse channel allows Car Companion's in-car dashboard (Android Auto and phone UI) to present rich route-planning intelligence alongside vehicle OBD telemetry.
+This reverse channel allows EV Companion's in-car dashboard (Android Auto and phone UI) to present rich route-planning intelligence alongside vehicle OBD telemetry.
 
 ---
 
@@ -10,7 +10,7 @@ This reverse channel allows Car Companion's in-car dashboard (Android Auto and p
 
 The AIDL contract resides under package `com.parkfour.evrouteplanner.ipc` and is mirrored byte-for-byte in both repositories:
 
-| File | Trip Companion | Car Companion |
+| File | Trip Companion | EV Companion |
 |---|---|---|
 | `RouteTripPacket.aidl` | `app/src/main/aidl/com/parkfour/evrouteplanner/ipc/RouteTripPacket.aidl` | `app/src/main/aidl/com/parkfour/evrouteplanner/ipc/RouteTripPacket.aidl` |
 | `IRouteTripCallback.aidl` | `app/src/main/aidl/com/parkfour/evrouteplanner/ipc/IRouteTripCallback.aidl` | `app/src/main/aidl/com/parkfour/evrouteplanner/ipc/IRouteTripCallback.aidl` |
@@ -29,9 +29,9 @@ Binding to `RouteTripBroadcastService` is restricted by an Android `signature` p
 - **Action**: `${applicationId}.action.BIND_ROUTE_PLAN`
 - **Candidate Packages**: `com.parkfour.evrouteplanner` (Release) and `com.parkfour.evrouteplanner.debug` (Debug).
 
-Only apps signed by the same developer key can bind to the service, preventing arbitrary third-party applications from reading live trip and destination coordinates. A debug Car Companion (local debug key) therefore cannot bind to the Play-signed planner; pair it with a debug planner build (`com.parkfour.evrouteplanner.debug`).
+Only apps signed by the same developer key can bind to the service, preventing arbitrary third-party applications from reading live trip and destination coordinates. A debug EV Companion (local debug key) therefore cannot bind to the Play-signed planner; pair it with a debug planner build (`com.parkfour.evrouteplanner.debug`).
 
-**Connecting (Car Companion side)**: `RoutePlannerRepository` tries each candidate package in turn. If none can be bound (not installed, or signed with a different key), it does not poll: it registers for `ACTION_PACKAGE_ADDED`/`ACTION_PACKAGE_REPLACED` and tries again only when a candidate package is installed or updated. If an established binding dies (planner crash or update), it retries once after 5 s and then falls back to waiting for an install.
+**Connecting (EV Companion side)**: `RoutePlannerRepository` tries each candidate package in turn. If none can be bound (not installed, or signed with a different key), it does not poll: it registers for `ACTION_PACKAGE_ADDED`/`ACTION_PACKAGE_REPLACED` and tries again only when a candidate package is installed or updated. If an established binding dies (planner crash or update), it retries once after 5 s and then falls back to waiting for an install.
 
 ---
 
@@ -107,7 +107,7 @@ Only apps signed by the same developer key can bind to the service, preventing a
 
 ---
 
-## Car Companion Consumption & Dashboard Integration
+## EV Companion Consumption & Dashboard Integration
 
 ### 1. Virtual Calculated PIDs
 `RoutePlannerRepository` ingests incoming packets and exposes virtual PIDs into `PollingEngine.setExternalValues("route_planner", ...)`:
@@ -128,7 +128,7 @@ These signals are recognized as virtual by `PresetCompatibilityAnalyzer`, mainta
 - **`state_of_charge` Tile**: Draws a bold marker line on the SoC ring at the projected arrival SoC; once current SoC is within the "Show arrival SoC in dial" setting (default 20 points) of it, the readout becomes `50/35%`.
 - **Layout swap**: The `route_planner` tile replaces Pack V/I/P on Drive while the planner is linked, and Pack V/I/P moves to Power Limits' spot on Battery Health (`when`/`replaces` in the dashboard JSON).
 - **Hero View**: Expanded destination, next-stop breakdown, plan-vs-actual efficiency and conditions ahead.
-- **Tapping the tile**: during a trip, the tap promotes it to the hero as usual, and the hero card gets a **Next leg** button. With no active trip (and from Next leg), Car Companion calls `IRouteTripService.requestOpenTrip()` (oneway, appended in planner 0.5.1); the planner posts its in-car OPEN_TRIP alert, and tapping that opens the planner's car app: the trip view during a trip, "Where to?" otherwise. Two taps because Android Auto rejects `startCarApp` with another app's component ("Explicitly starting a separate app is not supported"). Older planners ignore the call. `RouteTripPacket.ACTION_OPEN_TRIP` is the phone-screen equivalent; Car Companion has no phone plan tile, so it doesn't use it.
+- **Tapping the tile**: during a trip, the tap promotes it to the hero as usual, and the hero card gets a **Next leg** button. With no active trip (and from Next leg), EV Companion calls `IRouteTripService.requestOpenTrip()` (oneway, appended in planner 0.5.1); the planner posts its in-car OPEN_TRIP alert, and tapping that opens the planner's car app: the trip view during a trip, "Where to?" otherwise. Two taps because Android Auto rejects `startCarApp` with another app's component ("Explicitly starting a separate app is not supported"). Older planners ignore the call. `RouteTripPacket.ACTION_OPEN_TRIP` is the phone-screen equivalent; EV Companion has no phone plan tile, so it doesn't use it.
 - **Arrived**: for 3 h after the planner ends a trip on arrival (`hasActiveTrip = false`, recent `lastTripEndedEpochMs`), the tile and hero show ARRIVED with the destination, arrival SoC vs the planned arrival SoC, distance/duration and charging.
 - **Gas and diesel cars**: the tile takes the 12V battery's place on Drive while linked. Battery, energy and charging figures are dropped (`RouteTripPacket.withoutBattery()`), leaving destination, distance, arrival time, next stop and conditions. The packet has no fuel fields yet, so there is no fuel at arrival.
 - **Staleness**: If no packet arrives for 15 s (after one `getLatestTrip()` retry), the trip is cleared rather than shown frozen.

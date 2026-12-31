@@ -1,5 +1,5 @@
 Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header
-~Generic EV preset - Car Companion
+~Generic EV preset - EV Companion
 ~Uses only standard SAE J1979 mode 01 PIDs that virtually any OBD-II-compliant vehicle
 ~(including most EVs sold in markets that mandate OBD-II) will answer, with no manufacturer
 ~header override needed.
