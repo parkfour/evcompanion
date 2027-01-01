@@ -1,6 +1,6 @@
 # EV Companion Privacy Policy
 
-Effective date: December 2, 2026
+Effective date: January 1, 2027
 
 The published copy of this policy is at https://parkfour.com/apps/evcompanion/privacy.html.
 
@@ -8,8 +8,7 @@ EV Companion ("the app") is developed by Park Four, LLC ("we", "us"). This polic
 what information the app handles, where it goes, and the choices you have.
 
 **The short version:** the app has no accounts, no ads, no analytics and no server of its own.
-Your vehicle data stays on your phone. The only data that leaves your phone is (1) your
-approximate location, sent to a public charging-station directory to find nearby EV chargers, and (2) a
+Your vehicle data stays on your phone. The only data that leaves your phone is (1) your location, sent to a public charging-station directory to find nearby EV chargers, and (2) a
 feedback or debug log, and only when you choose to send one.
 
 ## Information the app handles
@@ -63,7 +62,7 @@ send it yourself. Feedback emails go to apps@parkfour.com. We use them only to d
 problems and improve the app, and will delete them on request.
 
 ### Other Park Four apps on your phone
-If you also install EV Route Planner (another Park Four app), the two apps can exchange data
+If you also install Trip Companion (another Park Four app, previously named EV Route Planner), the two apps can exchange data
 directly on your phone: EV Companion shares live vehicle data with it, and shows your planned
 trip (destination, distance, arrival time and expected battery level) from it. Only apps signed
 by Park Four can connect, and the data does not leave your phone through this link.
